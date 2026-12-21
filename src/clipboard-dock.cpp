@@ -278,11 +278,30 @@ static QIcon drawIcon(IconKind kind, const QColor &ink, const QColor &accent, Qt
 		break;
 	}
 	case IconKind::Clear: {
-		// The usual "clear formatting" mark: a T with a small cross.
-		p.drawLine(QPointF(2.0, 2.5), QPointF(10.0, 2.5));
-		p.drawLine(QPointF(6.0, 2.5), QPointF(6.0, 12.5));
-		p.drawLine(QPointF(9.5, 9.5), QPointF(14.5, 14.5));
-		p.drawLine(QPointF(14.5, 9.5), QPointF(9.5, 14.5));
+		// An A inside a reset arrow: "back to the plain look".
+		// Drawn on a 24 px grid and scaled down to the icon size.
+		p.save();
+		p.scale(S / 24.0, S / 24.0);
+		QPen thick(ink, 2.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+		p.setPen(thick);
+		p.setBrush(Qt::NoBrush);
+		QPainterPath letter;
+		letter.moveTo(9.2, 15.5);
+		letter.lineTo(12.0, 8.5);
+		letter.lineTo(14.8, 15.5);
+		letter.moveTo(10.2, 13.2);
+		letter.lineTo(13.8, 13.2);
+		p.drawPath(letter);
+		QPainterPath ring;
+		ring.moveTo(4.3, 7.1);
+		ring.arcTo(QRectF(2.5, 2.5, 19.0, 19.0), 148.0, -328.0);
+		p.drawPath(ring);
+		QPainterPath head;
+		head.moveTo(4.0, 2.5);
+		head.lineTo(4.0, 7.5);
+		head.lineTo(9.0, 7.5);
+		p.drawPath(head);
+		p.restore();
 		break;
 	}
 	}
