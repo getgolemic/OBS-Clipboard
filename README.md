@@ -1,9 +1,8 @@
 <div align="center">
 
-# ClipBoard Dock for OBS
+<h1><img src="docs/images/banner.png" alt="ClipBoard Dock for OBS: sponsor reads, scripts and notes, docked in OBS" width="100%"></h1>
 
-**Keep your sponsor reads, scripts and notes right inside OBS.**
-A dock you paste text into, style how you like, and pin next to your other docks.
+**Paste your text into OBS, style it how you like, and pin it next to your other docks.**
 
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)
 ![OBS](https://img.shields.io/badge/OBS%20Studio-tested%20on%2033-302E31)
