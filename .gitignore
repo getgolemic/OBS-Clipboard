@@ -27,3 +27,6 @@
 
 # Docs and images for the repo page
 !/docs
+
+# Windows installer script
+!/installer

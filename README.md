@@ -36,16 +36,25 @@ It uses your OBS theme and your OBS language. Your notes save on their own while
 ## Install
 
 1. Close OBS.
-2. Get `obs-clipboard-dock-1.0.0-windows-x64.zip` from the [download page](https://github.com/getgolemic/OBS-Clipboard/releases/latest) and open it.
+2. Get `obs-clipboard-dock-1.0.0-windows-x64-setup.exe` from the [download page](https://github.com/getgolemic/OBS-Clipboard/releases/latest) and run it.
+3. Open OBS and click **Docks → ClipBoard**.
+
+Windows might say it doesn't know the publisher. That's because I haven't paid for a signing certificate. If you got the file from this page, click **More info**, then **Run anyway**.
+
+To update, run the new installer. You keep your notes.
+
+<details>
+<summary><b>Rather do it by hand?</b></summary>
+
+1. Close OBS.
+2. Get `obs-clipboard-dock-1.0.0-windows-x64.zip` from the same page and open it.
 3. Press **Windows + R**, paste `C:\ProgramData\obs-studio` and hit Enter.
 4. Open the `plugins` folder (make one if it's not there) and drag the `obs-clipboard-dock` folder from the zip into it.
-5. Open OBS and click **Docks → ClipBoard**.
-
-To update, do the same thing and replace the old folder. You keep your notes.
+</details>
 
 ## Uninstall
 
-Close OBS and delete `C:\ProgramData\obs-studio\plugins\obs-clipboard-dock`.
+Close OBS, then remove **ClipBoard Dock for OBS** in Windows Settings under **Apps**. If you used the zip, delete `C:\ProgramData\obs-studio\plugins\obs-clipboard-dock` instead.
 
 Your notes stay on your PC in case you come back. If you want them gone too, delete `%APPDATA%\obs-studio\plugin_config\obs-clipboard-dock`.
 
