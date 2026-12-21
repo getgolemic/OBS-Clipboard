@@ -1,8 +1,10 @@
 <div align="center">
 
-<h1><img src="docs/images/banner.png" alt="ClipBoard, a notes dock for OBS" width="100%"></h1>
+<img src="docs/images/logo.png" alt="ClipBoard logo" width="110">
 
-A notes dock for OBS. Paste in your sponsor read or your script and it's right there while you're live.
+# ClipBoard
+
+**Your stream notes, right inside OBS.**
 
 [![Downloads](https://img.shields.io/github/downloads/getgolemic/OBS-Clipboard/total?label=downloads&color=F5B52E)](https://github.com/getgolemic/OBS-Clipboard/releases)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)
@@ -13,22 +15,24 @@ A notes dock for OBS. Paste in your sponsor read or your script and it's right t
 
 <sub>It's free. Only get it from this page, copies on other sites aren't mine.</sub>
 
-<img src="docs/images/obs-with-dock.png" alt="OBS with the ClipBoard dock on the right, showing a sponsor read" width="820">
+<img src="docs/images/obs-with-dock.png" alt="OBS with the ClipBoard dock on the right, with a list of things to do tonight" width="820">
 
 </div>
 
 ---
 
-## What you can do with it
+## What is it?
 
-- Make as many notes as you want and give them names, like one per sponsor
-- Change the font, size, color and alignment, or make text bold, italic or underlined
-- Move it, resize it or pop it out like any other OBS dock
-- Lock a note so you don't delete half your script mid-stream
-- Copy the whole note, or just what you selected, with one button
-- Paste from a website or a Google Doc and get only the text, not its weird fonts
+A dock for OBS where you paste your stuff so it's ready when you need it. A sponsor read, a script, your links, a list of things you always forget to say on stream, whatever.
 
-It uses your OBS theme and your OBS language. Your notes save on their own while you type.
+- One note per sponsor, per game, per anything. Give them names and switch between them
+- Change the font, size, colors and all that
+- It's a normal OBS dock, so put it where you want, resize it or throw it on your second monitor
+- There's a lock, so you don't delete half your script mid-stream
+- One button copies the whole note (or only the part you selected) if you need it in chat
+- Pasting from a website or a Google Doc only keeps the text. No weird fonts or giant titles
+
+It follows your OBS theme and language, and it saves while you type.
 
 | Dark | Light | Rachni |
 |:---:|:---:|:---:|
@@ -67,6 +71,12 @@ Nothing, normally. The plugin and your notes aren't in the OBS folder, so an upd
 </details>
 
 <details>
+<summary><b>Where do my notes go?</b></summary>
+
+Nowhere, they stay on your PC. No account, and the plugin never goes online. It's a normal file and it's not encrypted though, so don't put your passwords or your stream key in there.
+</details>
+
+<details>
 <summary><b>Can my viewers see my notes?</b></summary>
 
 Only if you're showing your whole screen or the OBS window on stream. Otherwise no.
@@ -93,9 +103,23 @@ Run the installer first. Then make a `plugins\obs-clipboard-dock` folder inside 
 The dock comes in 57 languages, but AI did the translations and most of them haven't been checked by someone who speaks the language. If you spot something off, [tell me](https://github.com/getgolemic/OBS-Clipboard/issues) and I'll fix it.
 </details>
 
-## Your notes are private
+## About me
 
-They stay on your PC. There's no account and the plugin never goes online. They're saved in a normal file that isn't encrypted though, so don't put passwords or your stream key in there.
+<img src="docs/images/keystar.png" alt="Keystar" width="96" align="left">
+
+Hey, I'm **Keystar**! Content creator, tech nerd, and I've been playing FPS games since I was a kid. I also made [Gamepad Display](https://github.com/getgolemic/gamepad-display), a controller overlay for OBS. Come say hi and tell me what you think!
+
+<br clear="left">
+
+[![Twitch](https://img.shields.io/badge/Twitch-keystar__-9146FF?logo=twitch&logoColor=white)](https://www.twitch.tv/keystar_)
+[![YouTube](https://img.shields.io/badge/YouTube-@Keystar__YT-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@Keystar_YT)
+[![X](https://img.shields.io/badge/X-@LPLC__Keystar-000000?logo=x&logoColor=white)](https://x.com/LPLC_Keystar)
+[![TikTok](https://img.shields.io/badge/TikTok-@keystar__twitch-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@keystar_twitch)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/JvHxukTC6A)
+[![Instagram](https://img.shields.io/badge/Instagram-keystar__twitch-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/keystar_twitch)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-keystar-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/keystar)
+
+Found a bug, or there's something you'd want in it? [Open an issue](https://github.com/getgolemic/OBS-Clipboard/issues). And if it helps your stream, a ⭐ on the repo really helps!
 
 ## Build it yourself
 
@@ -109,8 +133,4 @@ cmake --install build_x64 --config RelWithDebInfo --prefix release
 
 It's based on the [OBS plugin template](https://github.com/obsproject/obs-plugintemplate).
 
-## Bugs and ideas
-
-Something broken, or something missing? [Open an issue](https://github.com/getgolemic/OBS-Clipboard/issues).
-
-Made by Keystar. Free under the [GPL-2.0 license](LICENSE) or later. Not made by or affiliated with the OBS Project.
+Free under the [GPL-2.0 license](LICENSE) or later. Not made by or affiliated with the OBS Project.
