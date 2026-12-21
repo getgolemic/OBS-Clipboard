@@ -211,7 +211,7 @@ static QToolButton *makeButton(QWidget *parent, const QString &text, const QStri
 
 // Toolbar icons, drawn in the theme's own text colour so they match every
 // OBS theme (and are redrawn when the theme changes). No arrow overlays.
-enum class IconKind { Rename, Color, Align, Clear };
+enum class IconKind { Rename, Color, Align, Clear, Trash, LockOpen, LockClosed };
 
 static QIcon drawIcon(IconKind kind, const QColor &ink, const QColor &accent, Qt::Alignment align, qreal dpr)
 {
@@ -304,6 +304,43 @@ static QIcon drawIcon(IconKind kind, const QColor &ink, const QColor &accent, Qt
 		p.restore();
 		break;
 	}
+	case IconKind::Trash: {
+		// A bin with a lid and handle: "delete this note".
+		p.drawLine(QPointF(2.5, 4.0), QPointF(13.5, 4.0));
+		p.drawLine(QPointF(6.0, 4.0), QPointF(6.5, 2.0));
+		p.drawLine(QPointF(6.5, 2.0), QPointF(9.5, 2.0));
+		p.drawLine(QPointF(9.5, 2.0), QPointF(10.0, 4.0));
+		QPainterPath bin;
+		bin.moveTo(4.0, 4.0);
+		bin.lineTo(4.8, 14.5);
+		bin.lineTo(11.2, 14.5);
+		bin.lineTo(12.0, 4.0);
+		p.drawPath(bin);
+		p.drawLine(QPointF(6.8, 6.8), QPointF(7.0, 12.0));
+		p.drawLine(QPointF(9.2, 6.8), QPointF(9.0, 12.0));
+		break;
+	}
+	case IconKind::LockOpen:
+	case IconKind::LockClosed: {
+		// A padlock: open when the note can be edited, shut when it is locked.
+		const bool shut = kind == IconKind::LockClosed;
+		QPainterPath shackle;
+		if (shut) {
+			shackle.moveTo(5.0, 7.5);
+			shackle.lineTo(5.0, 5.0);
+			shackle.arcTo(QRectF(5.0, 1.8, 6.0, 6.4), 180, -180);
+			shackle.lineTo(11.0, 7.5);
+		} else {
+			// Shackle lifted and swung open to the right.
+			shackle.moveTo(5.0, 7.5);
+			shackle.lineTo(5.0, 3.8);
+			shackle.arcTo(QRectF(5.0, 0.6, 6.0, 6.4), 180, -150);
+		}
+		p.drawPath(shackle);
+		p.setBrush(ink);
+		p.drawRoundedRect(QRectF(3.0, 7.5, 10.0, 7.0), 1.5, 1.5);
+		break;
+	}
 	}
 	p.end();
 	return QIcon(pm);
@@ -353,9 +390,9 @@ void ClipboardDock::buildUi()
 
 	addButton = makeButton(this, QStringLiteral("+"), T("ClipboardDock.Note.Add"));
 	renameButton = makeButton(this, QString(), T("ClipboardDock.Note.Rename"));
-	deleteButton = makeButton(this, QStringLiteral("\u2212"), T("ClipboardDock.Note.Delete"));
+	deleteButton = makeButton(this, QString(), T("ClipboardDock.Note.Delete"));
 	copyButton = makeButton(this, T("ClipboardDock.Copy"), T("ClipboardDock.Copy.Tip"));
-	lockButton = makeButton(this, QStringLiteral("\U0001F512"), T("ClipboardDock.Lock.Tip"), true);
+	lockButton = makeButton(this, QString(), T("ClipboardDock.Lock.Tip"), true);
 
 	auto *noteRow = new QHBoxLayout();
 	noteRow->setContentsMargins(0, 0, 0, 0);
@@ -684,6 +721,7 @@ void ClipboardDock::setLocked(bool on)
 	lockButton->setToolTip(on ? T("ClipboardDock.Unlock.Tip") : T("ClipboardDock.Lock.Tip"));
 	QSignalBlocker block(lockButton);
 	lockButton->setChecked(on);
+	refreshIcons();
 }
 
 void ClipboardDock::syncToolbar()
@@ -726,6 +764,18 @@ void ClipboardDock::refreshIcons()
 	colorButton->setIcon(drawIcon(IconKind::Color, ink, accent, shownAlign, dpr));
 	alignButton->setIcon(drawIcon(IconKind::Align, ink, accent, shownAlign, dpr));
 	clearButton->setIcon(drawIcon(IconKind::Clear, ink, accent, shownAlign, dpr));
+	deleteButton->setIcon(drawIcon(IconKind::Trash, ink, accent, shownAlign, dpr));
+	// Locked: a white closed padlock on a red button, the same in every theme,
+	// so it is obvious at a glance that the note cannot be edited.
+	if (locked) {
+		lockButton->setIcon(drawIcon(IconKind::LockClosed, Qt::white, accent, shownAlign, dpr));
+		lockButton->setStyleSheet(QStringLiteral(
+			"QToolButton { background-color: #d32f2f; border: 1px solid #b71c1c; border-radius: 4px; }"
+			"QToolButton:hover { background-color: #e53935; }"));
+	} else {
+		lockButton->setIcon(drawIcon(IconKind::LockOpen, ink, accent, shownAlign, dpr));
+		lockButton->setStyleSheet(QString());
+	}
 	refreshingIcons = false;
 }
 

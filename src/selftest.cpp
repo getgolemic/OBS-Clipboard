@@ -147,6 +147,13 @@ void SelfTest::run(ClipboardDock *d)
 		row.save(QDir(outDir).filePath("toolbar.png"));
 		d->clearFormatting();
 		check(d->shownAlign == Qt::AlignLeft && !d->shownColor.isValid(), "clear formatting resets icons");
+		check(!d->deleteButton->icon().isNull(), "delete button has a bin icon");
+		d->setLocked(true);
+		check(d->lockButton->styleSheet().contains("#d32f2f"), "locked button is red");
+		d->grab(QRect(QPoint(0, 0), QSize(d->width(), d->alignButton->mapTo(d, QPoint(0, d->alignButton->height())).y() + 4)))
+			.save(QDir(outDir).filePath("toolbar-locked.png"));
+		d->setLocked(false);
+		check(d->lockButton->styleSheet().isEmpty(), "unlocked button follows the theme");
 	}
 	if (qEnvironmentVariableIsSet("CLIPBOARD_SELFTEST_QUICK")) {
 		LOG("finished with %d failure(s)", failures);
