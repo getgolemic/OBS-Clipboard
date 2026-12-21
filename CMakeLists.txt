@@ -44,6 +44,8 @@ target_sources(
 if(MSVC)
   target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE /guard:cf)
   target_link_options(${CMAKE_PROJECT_NAME} PRIVATE /guard:cf /CETCOMPAT)
+  # Name the .pdb without the build machine's folder path in the DLL.
+  target_link_options(${CMAKE_PROJECT_NAME} PRIVATE /PDBALTPATH:%_PDB%)
 endif()
 
 # Test-only build that drives the dock inside OBS (see src/selftest.cpp).
