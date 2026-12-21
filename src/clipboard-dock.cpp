@@ -1,0 +1,529 @@
+/*
+ClipBoard Dock for OBS Studio
+Copyright (C) 2026 Keystar
+SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+#include "clipboard-dock.hpp"
+
+#include <obs-module.h>
+#include <util/platform.h>
+#include <plugin-support.h>
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QColorDialog>
+#include <QComboBox>
+#include <QFontComboBox>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextDocumentFragment>
+#include <QTextFragment>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#define T(key) QString::fromUtf8(obs_module_text(key))
+
+static const char *NOTES_FILE = "notes.json";
+
+// ---------------------------------------------------------------- NoteEdit
+
+void NoteEdit::insertFromMimeData(const QMimeData *source)
+{
+	if (source && source->hasText()) {
+		textCursor().insertText(source->text());
+		return;
+	}
+	QTextEdit::insertFromMimeData(source);
+}
+
+// ----------------------------------------------------------- helpers
+
+static QToolButton *makeButton(QWidget *parent, const QString &text, const QString &tip, bool checkable = false)
+{
+	auto *b = new QToolButton(parent);
+	b->setText(text);
+	b->setToolTip(tip);
+	b->setCheckable(checkable);
+	b->setAutoRaise(true);
+	return b;
+}
+
+// Cursor over the selection, or over the whole note when nothing is selected.
+static QTextCursor targetCursor(QTextEdit *editor)
+{
+	QTextCursor cursor = editor->textCursor();
+	if (!cursor.hasSelection())
+		cursor.select(QTextCursor::Document);
+	return cursor;
+}
+
+// ----------------------------------------------------------- ClipboardDock
+
+ClipboardDock::ClipboardDock(QWidget *parent) : QWidget(parent)
+{
+	setObjectName("ClipboardDock");
+	setMinimumSize(200, 120);
+
+	saveTimer.setSingleShot(true);
+	saveTimer.setInterval(800);
+	connect(&saveTimer, &QTimer::timeout, this, &ClipboardDock::save);
+
+	buildUi();
+	load();
+}
+
+ClipboardDock::~ClipboardDock()
+{
+	if (saveTimer.isActive())
+		save();
+}
+
+void ClipboardDock::buildUi()
+{
+	// Plain Qt widgets with no fixed colours: the active OBS theme stylesheet
+	// and palette style everything, so light, dark and custom themes all work.
+
+	// Row 1: pick, add, rename, delete, copy, lock.
+	noteSelect = new QComboBox(this);
+	noteSelect->setToolTip(T("ClipboardDock.Note.Select"));
+	noteSelect->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	noteSelect->setMinimumContentsLength(6);
+	noteSelect->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+
+	addButton = makeButton(this, QStringLiteral("+"), T("ClipboardDock.Note.Add"));
+	renameButton = makeButton(this, QStringLiteral("\u270E"), T("ClipboardDock.Note.Rename"));
+	deleteButton = makeButton(this, QStringLiteral("\u2212"), T("ClipboardDock.Note.Delete"));
+	copyButton = makeButton(this, T("ClipboardDock.Copy"), T("ClipboardDock.Copy.Tip"));
+	lockButton = makeButton(this, QStringLiteral("\U0001F512"), T("ClipboardDock.Lock.Tip"), true);
+
+	auto *noteRow = new QHBoxLayout();
+	noteRow->setContentsMargins(0, 0, 0, 0);
+	noteRow->setSpacing(2);
+	noteRow->addWidget(noteSelect, 1);
+	noteRow->addWidget(addButton);
+	noteRow->addWidget(renameButton);
+	noteRow->addWidget(deleteButton);
+	noteRow->addWidget(copyButton);
+	noteRow->addWidget(lockButton);
+
+	// Row 2: formatting.
+	formatBar = new QWidget(this);
+	fontSelect = new QFontComboBox(formatBar);
+	fontSelect->setToolTip(T("ClipboardDock.Font.Tip"));
+	fontSelect->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	fontSelect->setMinimumContentsLength(6);
+	fontSelect->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+
+	sizeSelect = new QSpinBox(formatBar);
+	sizeSelect->setRange(6, 200);
+	sizeSelect->setSuffix(QStringLiteral(" pt"));
+	sizeSelect->setToolTip(T("ClipboardDock.Size.Tip"));
+
+	boldButton = makeButton(formatBar, QStringLiteral("B"), T("ClipboardDock.Bold"), true);
+	QFont f = boldButton->font();
+	f.setBold(true);
+	boldButton->setFont(f);
+	italicButton = makeButton(formatBar, QStringLiteral("I"), T("ClipboardDock.Italic"), true);
+	f = italicButton->font();
+	f.setItalic(true);
+	italicButton->setFont(f);
+	underlineButton = makeButton(formatBar, QStringLiteral("U"), T("ClipboardDock.Underline"), true);
+	f = underlineButton->font();
+	f.setUnderline(true);
+	underlineButton->setFont(f);
+
+	colorButton = makeButton(formatBar, QStringLiteral("A"), T("ClipboardDock.Color.Tip"));
+	colorButton->setPopupMode(QToolButton::MenuButtonPopup);
+	auto *colorMenu = new QMenu(colorButton);
+	colorMenu->addAction(T("ClipboardDock.Color.Pick"), this, &ClipboardDock::pickColor);
+	colorMenu->addAction(T("ClipboardDock.Color.Theme"), this,
+			     [this]() { clearProperty(QTextFormat::ForegroundBrush); });
+	colorButton->setMenu(colorMenu);
+	connect(colorButton, &QToolButton::clicked, this, &ClipboardDock::pickColor);
+
+	alignButton = makeButton(formatBar, QStringLiteral("\u2261"), T("ClipboardDock.Align.Tip"));
+	alignButton->setPopupMode(QToolButton::InstantPopup);
+	auto *alignMenu = new QMenu(alignButton);
+	auto addAlign = [this, alignMenu](const char *key, Qt::Alignment a) {
+		alignMenu->addAction(T(key), this, [this, a]() {
+			QTextCursor cursor = targetCursor(editor);
+			QTextBlockFormat bf;
+			bf.setAlignment(a);
+			cursor.mergeBlockFormat(bf);
+		});
+	};
+	addAlign("ClipboardDock.Align.Left", Qt::AlignLeft);
+	addAlign("ClipboardDock.Align.Center", Qt::AlignHCenter);
+	addAlign("ClipboardDock.Align.Right", Qt::AlignRight);
+	addAlign("ClipboardDock.Align.Justify", Qt::AlignJustify);
+	alignButton->setMenu(alignMenu);
+
+	clearButton = makeButton(formatBar, QStringLiteral("\u2298"), T("ClipboardDock.Clear.Tip"));
+
+	auto *formatRow = new QHBoxLayout(formatBar);
+	formatRow->setContentsMargins(0, 0, 0, 0);
+	formatRow->setSpacing(2);
+	formatRow->addWidget(fontSelect, 1);
+	formatRow->addWidget(sizeSelect);
+	formatRow->addWidget(boldButton);
+	formatRow->addWidget(italicButton);
+	formatRow->addWidget(underlineButton);
+	formatRow->addWidget(colorButton);
+	formatRow->addWidget(alignButton);
+	formatRow->addWidget(clearButton);
+
+	// The note itself.
+	editor = new NoteEdit(this);
+	editor->setAcceptRichText(true);
+	editor->setPlaceholderText(T("ClipboardDock.Placeholder"));
+	editor->setTabChangesFocus(false);
+
+	auto *layout = new QVBoxLayout(this);
+	layout->setContentsMargins(4, 4, 4, 4);
+	layout->setSpacing(4);
+	layout->addLayout(noteRow);
+	layout->addWidget(formatBar);
+	layout->addWidget(editor, 1);
+
+	// Wiring.
+	connect(noteSelect, &QComboBox::currentIndexChanged, this, [this](int index) {
+		if (loading)
+			return;
+		storeCurrent();
+		showNote(index);
+		scheduleSave();
+	});
+	connect(addButton, &QToolButton::clicked, this, &ClipboardDock::addNote);
+	connect(renameButton, &QToolButton::clicked, this, &ClipboardDock::renameNote);
+	connect(deleteButton, &QToolButton::clicked, this, &ClipboardDock::deleteNote);
+	connect(copyButton, &QToolButton::clicked, this, &ClipboardDock::copyNote);
+	connect(lockButton, &QToolButton::toggled, this, [this](bool on) {
+		setLocked(on);
+		scheduleSave();
+	});
+
+	connect(fontSelect, &QFontComboBox::currentFontChanged, this, [this](const QFont &font) {
+		QTextCharFormat fmt;
+		fmt.setFontFamilies({font.family()});
+		mergeFormat(fmt);
+	});
+	connect(sizeSelect, &QSpinBox::valueChanged, this, [this](int size) {
+		QTextCharFormat fmt;
+		fmt.setFontPointSize(size);
+		mergeFormat(fmt);
+	});
+	connect(boldButton, &QToolButton::clicked, this, [this](bool on) {
+		QTextCharFormat fmt;
+		fmt.setFontWeight(on ? QFont::Bold : QFont::Normal);
+		mergeFormat(fmt);
+	});
+	connect(italicButton, &QToolButton::clicked, this, [this](bool on) {
+		QTextCharFormat fmt;
+		fmt.setFontItalic(on);
+		mergeFormat(fmt);
+	});
+	connect(underlineButton, &QToolButton::clicked, this, [this](bool on) {
+		QTextCharFormat fmt;
+		fmt.setFontUnderline(on);
+		mergeFormat(fmt);
+	});
+	connect(clearButton, &QToolButton::clicked, this, &ClipboardDock::clearFormatting);
+
+	connect(editor, &QTextEdit::currentCharFormatChanged, this, [this](const QTextCharFormat &) { syncToolbar(); });
+	connect(editor, &QTextEdit::cursorPositionChanged, this, &ClipboardDock::syncToolbar);
+	connect(editor, &QTextEdit::textChanged, this, [this]() {
+		if (!loading)
+			scheduleSave();
+	});
+}
+
+// ----------------------------------------------------------- notes
+
+void ClipboardDock::addDefaultNote()
+{
+	notes.append({T("ClipboardDock.Note.DefaultName"), QString()});
+}
+
+void ClipboardDock::refreshNoteList()
+{
+	QSignalBlocker block(noteSelect);
+	noteSelect->clear();
+	for (const Note &n : notes)
+		noteSelect->addItem(n.name);
+	noteSelect->setCurrentIndex(current);
+	deleteButton->setEnabled(!locked && notes.size() > 1);
+}
+
+void ClipboardDock::storeCurrent()
+{
+	if (current >= 0 && current < notes.size())
+		notes[current].html = editor->document()->isEmpty() ? QString() : editor->toHtml();
+}
+
+void ClipboardDock::showNote(int index)
+{
+	if (index < 0 || index >= notes.size())
+		return;
+	current = index;
+	loading = true;
+	if (notes[index].html.isEmpty())
+		editor->clear();
+	else
+		editor->setHtml(notes[index].html);
+	loading = false;
+	editor->moveCursor(QTextCursor::End);
+	syncToolbar();
+}
+
+void ClipboardDock::addNote()
+{
+	bool ok = false;
+	QString name = QInputDialog::getText(this, T("ClipboardDock.Note.Add"), T("ClipboardDock.Note.NamePrompt"),
+					     QLineEdit::Normal, T("ClipboardDock.Note.DefaultName"), &ok)
+			       .trimmed();
+	if (!ok || name.isEmpty())
+		return;
+	storeCurrent();
+	notes.append({name, QString()});
+	current = int(notes.size()) - 1;
+	refreshNoteList();
+	showNote(current);
+	editor->setFocus();
+	scheduleSave();
+}
+
+void ClipboardDock::renameNote()
+{
+	if (current < 0)
+		return;
+	bool ok = false;
+	QString name = QInputDialog::getText(this, T("ClipboardDock.Note.Rename"), T("ClipboardDock.Note.NamePrompt"),
+					     QLineEdit::Normal, notes[current].name, &ok)
+			       .trimmed();
+	if (!ok || name.isEmpty())
+		return;
+	notes[current].name = name;
+	noteSelect->setItemText(current, name);
+	scheduleSave();
+}
+
+void ClipboardDock::deleteNote()
+{
+	if (current < 0 || notes.size() <= 1)
+		return;
+	auto answer = QMessageBox::question(this, T("ClipboardDock.Note.Delete"),
+					    T("ClipboardDock.Note.DeleteConfirm").arg(notes[current].name));
+	if (answer != QMessageBox::Yes)
+		return;
+	notes.removeAt(current);
+	current = qMin(current, int(notes.size()) - 1);
+	refreshNoteList();
+	showNote(current);
+	scheduleSave();
+}
+
+void ClipboardDock::copyNote()
+{
+	QTextCursor cursor = editor->textCursor();
+	QString text = cursor.hasSelection() ? cursor.selection().toPlainText() : editor->toPlainText();
+	QApplication::clipboard()->setText(text);
+}
+
+// ----------------------------------------------------------- formatting
+
+void ClipboardDock::mergeFormat(const QTextCharFormat &format)
+{
+	// Applies to the selection, or to the whole note when nothing is
+	// selected (what you want right before reading a sponsor spot live).
+	QTextCursor cursor = targetCursor(editor);
+	cursor.mergeCharFormat(format);
+	editor->mergeCurrentCharFormat(format);
+	editor->setFocus();
+}
+
+void ClipboardDock::clearProperty(int property)
+{
+	QTextCursor target = targetCursor(editor);
+	int start = target.selectionStart();
+	int end = target.selectionEnd();
+	QTextDocument *doc = editor->document();
+
+	struct Range {
+		int start, end;
+		QTextCharFormat format;
+	};
+	QList<Range> ranges;
+	for (QTextBlock block = doc->findBlock(start); block.isValid() && block.position() < end;
+	     block = block.next()) {
+		for (auto it = block.begin(); !it.atEnd(); ++it) {
+			QTextFragment frag = it.fragment();
+			int s = qMax(frag.position(), start);
+			int e = qMin(frag.position() + frag.length(), end);
+			if (s >= e)
+				continue;
+			QTextCharFormat fmt = frag.charFormat();
+			fmt.clearProperty(property);
+			ranges.append({s, e, fmt});
+		}
+	}
+
+	QTextCursor cursor(doc);
+	cursor.beginEditBlock();
+	for (const Range &r : ranges) {
+		cursor.setPosition(r.start);
+		cursor.setPosition(r.end, QTextCursor::KeepAnchor);
+		cursor.setCharFormat(r.format);
+	}
+	cursor.endEditBlock();
+
+	QTextCharFormat typing = editor->currentCharFormat();
+	typing.clearProperty(property);
+	editor->setCurrentCharFormat(typing);
+	editor->setFocus();
+}
+
+void ClipboardDock::pickColor()
+{
+	QColor start = editor->currentCharFormat().foreground().color();
+	if (!editor->currentCharFormat().hasProperty(QTextFormat::ForegroundBrush))
+		start = editor->palette().color(QPalette::Text);
+	QColor color = QColorDialog::getColor(start, this, T("ClipboardDock.Color.Pick"));
+	if (!color.isValid())
+		return;
+	QTextCharFormat fmt;
+	fmt.setForeground(color);
+	mergeFormat(fmt);
+}
+
+void ClipboardDock::clearFormatting()
+{
+	// Back to plain text in the theme's font and colours. Keeps the words.
+	QTextCursor target = targetCursor(editor);
+	target.setCharFormat(QTextCharFormat());
+	QTextBlockFormat bf;
+	bf.setAlignment(Qt::AlignLeft);
+	target.setBlockFormat(bf);
+	editor->setCurrentCharFormat(QTextCharFormat());
+	syncToolbar();
+}
+
+void ClipboardDock::setLocked(bool on)
+{
+	locked = on;
+	editor->setReadOnly(on);
+	// Read only still lets you select and copy, but not type by accident.
+	editor->setTextInteractionFlags(on ? Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard
+					   : Qt::TextEditorInteraction);
+	formatBar->setEnabled(!on);
+	renameButton->setEnabled(!on);
+	deleteButton->setEnabled(!on && notes.size() > 1);
+	lockButton->setToolTip(on ? T("ClipboardDock.Unlock.Tip") : T("ClipboardDock.Lock.Tip"));
+	QSignalBlocker block(lockButton);
+	lockButton->setChecked(on);
+}
+
+void ClipboardDock::syncToolbar()
+{
+	QTextCharFormat fmt = editor->currentCharFormat();
+	QFont font = fmt.font();
+	QFont base = editor->document()->defaultFont();
+
+	QSignalBlocker b1(fontSelect), b2(sizeSelect), b3(boldButton), b4(italicButton), b5(underlineButton);
+	const QStringList families = fmt.fontFamilies().toStringList();
+	fontSelect->setCurrentFont(QFont(families.isEmpty() ? base.family() : families.first()));
+	double pt = fmt.fontPointSize();
+	if (pt <= 0)
+		pt = base.pointSizeF() > 0 ? base.pointSizeF() : 10;
+	sizeSelect->setValue(int(pt + 0.5));
+	boldButton->setChecked(font.bold());
+	italicButton->setChecked(font.italic());
+	underlineButton->setChecked(font.underline());
+}
+
+// ----------------------------------------------------------- storage
+
+void ClipboardDock::scheduleSave()
+{
+	saveTimer.start();
+}
+
+void ClipboardDock::load()
+{
+	loading = true;
+	notes.clear();
+	current = 0;
+	bool wantLocked = false;
+
+	char *path = obs_module_config_path(NOTES_FILE);
+	obs_data_t *data = path ? obs_data_create_from_json_file_safe(path, "bak") : nullptr;
+	bfree(path);
+
+	if (data) {
+		obs_data_array_t *arr = obs_data_get_array(data, "notes");
+		size_t count = arr ? obs_data_array_count(arr) : 0;
+		for (size_t i = 0; i < count; i++) {
+			obs_data_t *item = obs_data_array_item(arr, i);
+			notes.append({QString::fromUtf8(obs_data_get_string(item, "name")),
+				      QString::fromUtf8(obs_data_get_string(item, "html"))});
+			obs_data_release(item);
+		}
+		obs_data_array_release(arr);
+		current = int(obs_data_get_int(data, "current"));
+		wantLocked = obs_data_get_bool(data, "locked");
+		obs_data_release(data);
+	}
+
+	if (notes.isEmpty())
+		addDefaultNote();
+	if (current < 0 || current >= notes.size())
+		current = 0;
+
+	refreshNoteList();
+	loading = false;
+	showNote(current);
+	setLocked(wantLocked);
+}
+
+void ClipboardDock::save()
+{
+	saveTimer.stop();
+	storeCurrent();
+
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+
+	obs_data_t *data = obs_data_create();
+	obs_data_array_t *arr = obs_data_array_create();
+	for (const Note &n : notes) {
+		obs_data_t *item = obs_data_create();
+		obs_data_set_string(item, "name", n.name.toUtf8().constData());
+		obs_data_set_string(item, "html", n.html.toUtf8().constData());
+		obs_data_array_push_back(arr, item);
+		obs_data_release(item);
+	}
+	obs_data_set_array(data, "notes", arr);
+	obs_data_array_release(arr);
+	obs_data_set_int(data, "current", current);
+	obs_data_set_bool(data, "locked", locked);
+
+	char *path = obs_module_config_path(NOTES_FILE);
+	if (path) {
+		if (!obs_data_save_json_safe(data, path, "tmp", "bak"))
+			obs_log(LOG_WARNING, "could not save notes to %s", path);
+		bfree(path);
+	}
+	obs_data_release(data);
+}
