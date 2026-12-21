@@ -43,18 +43,9 @@ Windows might say it doesn't know the publisher. That's because I haven't paid f
 
 To update, run the new installer. You keep your notes.
 
-<details>
-<summary><b>Rather do it by hand?</b></summary>
-
-1. Close OBS.
-2. Get `obs-clipboard-dock-1.0.0-windows-x64.zip` from the same page and open it.
-3. Press **Windows + R**, paste `C:\ProgramData\obs-studio` and hit Enter.
-4. Open the `plugins` folder (make one if it's not there) and drag the `obs-clipboard-dock` folder from the zip into it.
-</details>
-
 ## Uninstall
 
-Close OBS, then remove **ClipBoard Dock for OBS** in Windows Settings under **Apps**. If you used the zip, delete `C:\ProgramData\obs-studio\plugins\obs-clipboard-dock` instead.
+Close OBS, then remove **ClipBoard Dock for OBS** in Windows Settings under **Apps**.
 
 Your notes stay on your PC in case you come back. If you want them gone too, delete `%APPDATA%\obs-studio\plugin_config\obs-clipboard-dock`.
 
@@ -63,7 +54,7 @@ Your notes stay on your PC in case you come back. If you want them gone too, del
 <details>
 <summary><b>I can't find the dock</b></summary>
 
-Check the **Docks** menu in OBS and click **ClipBoard**. If it's not in the list, the folder is probably in the wrong place. This file should exist:
+Check the **Docks** menu in OBS and click **ClipBoard**. If it's not in the list, close OBS and run the installer again. This file should exist after that:
 
 `C:\ProgramData\obs-studio\plugins\obs-clipboard-dock\bin\64bit\obs-clipboard-dock.dll`
 </details>
@@ -89,7 +80,10 @@ I tested it on OBS 33.0.3 on Windows. Anything older than 31.1 probably won't wo
 <details>
 <summary><b>I use portable OBS</b></summary>
 
-Make a `plugins\obs-clipboard-dock` folder inside your OBS folder, and put `obs-clipboard-dock.dll` and the `data` folder from the zip straight in it.
+Run the installer first. Then make a `plugins\obs-clipboard-dock` folder inside your portable OBS folder, and copy these two straight into it:
+
+- `C:\ProgramData\obs-studio\plugins\obs-clipboard-dock\bin\64bit\obs-clipboard-dock.dll`
+- the `C:\ProgramData\obs-studio\plugins\obs-clipboard-dock\data` folder
 </details>
 
 <details>
