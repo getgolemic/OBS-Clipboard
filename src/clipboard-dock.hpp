@@ -18,6 +18,7 @@ class QSpinBox;
 class QToolButton;
 class QMimeData;
 class QTextCharFormat;
+struct SelfTest;
 
 // Text box that pastes plain text, so pasted words take the note's font and
 // the OBS theme colours instead of whatever a web page or document carried.
@@ -27,7 +28,10 @@ class NoteEdit : public QTextEdit {
 public:
 	using QTextEdit::QTextEdit;
 
+	bool askBeforeLargePaste = true;
+
 protected:
+	friend struct SelfTest;
 	void insertFromMimeData(const QMimeData *source) override;
 };
 
@@ -46,6 +50,7 @@ public:
 	void save();
 
 private:
+	friend struct SelfTest;
 	void buildUi();
 	void load();
 	void addDefaultNote();

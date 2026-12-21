@@ -39,4 +39,11 @@ target_sources(
   PRIVATE src/plugin-main.cpp src/clipboard-dock.cpp src/clipboard-dock.hpp
 )
 
+# Test-only build that drives the dock inside OBS (see src/selftest.cpp).
+option(ENABLE_SELFTEST "Build the in-OBS self test (never for release)" OFF)
+if(ENABLE_SELFTEST)
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/selftest.cpp src/selftest.hpp)
+  target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CLIPBOARD_SELFTEST)
+endif()
+
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

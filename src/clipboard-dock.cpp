@@ -15,6 +15,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #include <QClipboard>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QDateTime>
 #include <QFontComboBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -31,16 +32,30 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <string>
+
 #define T(key) QString::fromUtf8(obs_module_text(key))
 
 static const char *NOTES_FILE = "notes.json";
 
 // ---------------------------------------------------------------- NoteEdit
 
+// Above this many characters (about 2 MB of text) a paste freezes the OBS
+// window for a second or more, so ask first instead of looking like a hang.
+static const qsizetype LARGE_PASTE = 2 * 1024 * 1024;
+
 void NoteEdit::insertFromMimeData(const QMimeData *source)
 {
 	if (source && source->hasText()) {
-		textCursor().insertText(source->text());
+		const QString text = source->text();
+		if (askBeforeLargePaste && text.size() > LARGE_PASTE) {
+			const QString mb = QString::number(double(text.size()) / (1024 * 1024), 'f', 1);
+			auto answer = QMessageBox::question(this, T("ClipboardDock.LargePaste.Title"),
+							    T("ClipboardDock.LargePaste.Text").arg(mb));
+			if (answer != QMessageBox::Yes)
+				return;
+		}
+		textCursor().insertText(text);
 		return;
 	}
 	QTextEdit::insertFromMimeData(source);
@@ -457,6 +472,20 @@ void ClipboardDock::scheduleSave()
 	saveTimer.start();
 }
 
+// A notes file that exists but cannot be read is copied aside before the next
+// save replaces it, so whatever was in it can still be recovered by hand.
+static void keepUnreadableFile(const char *path)
+{
+	if (!os_file_exists(path) || os_get_file_size(path) <= 0)
+		return;
+	std::string kept = std::string(path) + ".unreadable-" +
+			   QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss").toStdString();
+	if (os_copyfile(path, kept.c_str()) == 0)
+		obs_log(LOG_WARNING, "could not read %s, kept a copy as %s", path, kept.c_str());
+	else
+		obs_log(LOG_WARNING, "could not read %s", path);
+}
+
 void ClipboardDock::load()
 {
 	loading = true;
@@ -464,17 +493,33 @@ void ClipboardDock::load()
 	current = 0;
 	bool wantLocked = false;
 
+	obs_data_t *data = nullptr;
 	char *path = obs_module_config_path(NOTES_FILE);
-	obs_data_t *data = path ? obs_data_create_from_json_file_safe(path, "bak") : nullptr;
-	bfree(path);
+	if (path) {
+		data = obs_data_create_from_json_file(path);
+		if (!data) {
+			keepUnreadableFile(path);
+			std::string bak = std::string(path) + ".bak";
+			data = obs_data_create_from_json_file(bak.c_str());
+			if (data)
+				obs_log(LOG_WARNING, "notes file could not be read, restored notes from %s", bak.c_str());
+			else
+				keepUnreadableFile(bak.c_str());
+		}
+		bfree(path);
+	}
 
 	if (data) {
 		obs_data_array_t *arr = obs_data_get_array(data, "notes");
 		size_t count = arr ? obs_data_array_count(arr) : 0;
 		for (size_t i = 0; i < count; i++) {
 			obs_data_t *item = obs_data_array_item(arr, i);
-			notes.append({QString::fromUtf8(obs_data_get_string(item, "name")),
-				      QString::fromUtf8(obs_data_get_string(item, "html"))});
+			if (!item)
+				continue;
+			QString name = QString::fromUtf8(obs_data_get_string(item, "name")).trimmed();
+			if (name.isEmpty())
+				name = T("ClipboardDock.Note.DefaultName");
+			notes.append({name, QString::fromUtf8(obs_data_get_string(item, "html"))});
 			obs_data_release(item);
 		}
 		obs_data_array_release(arr);
