@@ -39,6 +39,13 @@ target_sources(
   PRIVATE src/plugin-main.cpp src/clipboard-dock.cpp src/clipboard-dock.hpp
 )
 
+# Exploit protections on Windows: Control Flow Guard and CET shadow stack
+# compatibility, on top of the ASLR, DEP and stack cookies MSVC adds already.
+if(MSVC)
+  target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE /guard:cf)
+  target_link_options(${CMAKE_PROJECT_NAME} PRIVATE /guard:cf /CETCOMPAT)
+endif()
+
 # Test-only build that drives the dock inside OBS (see src/selftest.cpp).
 option(ENABLE_SELFTEST "Build the in-OBS self test (never for release)" OFF)
 if(ENABLE_SELFTEST)

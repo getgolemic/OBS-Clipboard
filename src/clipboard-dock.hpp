@@ -8,7 +8,11 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QList>
 #include <QString>
+#include <QTextDocument>
 #include <QTextEdit>
+#include <QTextObjectInterface>
+#include <QUrl>
+#include <QVariant>
 #include <QTimer>
 #include <QWidget>
 
@@ -20,19 +24,53 @@ class QMimeData;
 class QTextCharFormat;
 struct SelfTest;
 
+// Rich text document that never loads anything: no images, style sheets or
+// other resources from files, network shares or data: URLs. Qt's default
+// would read any local or \\server\share path named in a note's HTML, and a
+// share path would also send the Windows login hash to that server.
+class SafeDocument : public QTextDocument {
+	Q_OBJECT
+
+public:
+	using QTextDocument::QTextDocument;
+
+protected:
+	QVariant loadResource(int type, const QUrl &name) override;
+};
+
+// Draws nothing for images and never loads them. Qt's own image handler
+// opens any file or share path an <img> names, even when the document refuses
+// to load it, so the note's layout uses this one instead.
+class NoImageHandler : public QObject, public QTextObjectInterface {
+	Q_OBJECT
+	Q_INTERFACES(QTextObjectInterface)
+
+public:
+	using QObject::QObject;
+	QSizeF intrinsicSize(QTextDocument *, int, const QTextFormat &) override { return QSizeF(0, 0); }
+	void drawObject(QPainter *, const QRectF &, QTextDocument *, int, const QTextFormat &) override {}
+};
+
+// Returns the HTML with every image and background image removed, read in a
+// document that cannot load anything. Used for every note before it is shown.
+QString sanitizeNoteHtml(const QString &html);
+
 // Text box that pastes plain text, so pasted words take the note's font and
 // the OBS theme colours instead of whatever a web page or document carried.
+// Only text can be pasted or dropped: no files, images or embedded objects.
 class NoteEdit : public QTextEdit {
 	Q_OBJECT
 
 public:
-	using QTextEdit::QTextEdit;
+	explicit NoteEdit(QWidget *parent = nullptr);
 
 	bool askBeforeLargePaste = true;
 
 protected:
 	friend struct SelfTest;
+	bool canInsertFromMimeData(const QMimeData *source) const override;
 	void insertFromMimeData(const QMimeData *source) override;
+	QVariant loadResource(int type, const QUrl &name) override;
 };
 
 struct Note {

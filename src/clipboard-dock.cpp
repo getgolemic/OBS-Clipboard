@@ -26,6 +26,9 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #include <QSpinBox>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QAbstractTextDocumentLayout>
+#include <QTextFrame>
+#include <QTextTable>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QTextFragment>
@@ -37,31 +40,160 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #define T(key) QString::fromUtf8(obs_module_text(key))
 
 static const char *NOTES_FILE = "notes.json";
+// A notes file above this size is not loaded (a real one is a few MB at most).
+static const int64_t MAX_NOTES_FILE = 128LL * 1024 * 1024;
 
 // ---------------------------------------------------------------- NoteEdit
 
 // Above this many characters (about 2 MB of text) a paste freezes the OBS
 // window for a second or more, so ask first instead of looking like a hang.
 static const qsizetype LARGE_PASTE = 2 * 1024 * 1024;
+// Above this (32 MB of text) a paste could use gigabytes of memory: refuse it.
+static const qsizetype MAX_PASTE = 32 * 1024 * 1024;
+
+QVariant SafeDocument::loadResource(int, const QUrl &)
+{
+	// A non-null empty value: Qt then treats the resource as handled and
+	// does not fall back to opening the path itself.
+	return QVariant(QByteArray());
+}
+
+NoteEdit::NoteEdit(QWidget *parent) : QTextEdit(parent)
+{
+	auto *doc = new SafeDocument(this);
+	doc->documentLayout()->registerHandler(QTextFormat::ImageObject, new NoImageHandler(doc));
+	setDocument(doc);
+}
+
+static void clearBackgroundImage(QTextFormat &format)
+{
+	format.clearProperty(QTextFormat::BackgroundImageUrl);
+}
+
+static void sanitizeFrame(QTextFrame *frame)
+{
+	QTextFrameFormat ff = frame->frameFormat();
+	if (ff.hasProperty(QTextFormat::BackgroundImageUrl)) {
+		clearBackgroundImage(ff);
+		frame->setFrameFormat(ff);
+	}
+	if (auto *table = qobject_cast<QTextTable *>(frame)) {
+		for (int r = 0; r < table->rows(); r++)
+			for (int c = 0; c < table->columns(); c++) {
+				QTextTableCell cell = table->cellAt(r, c);
+				QTextCharFormat cf = cell.format();
+				if (cf.hasProperty(QTextFormat::BackgroundImageUrl)) {
+					clearBackgroundImage(cf);
+					cell.setFormat(cf);
+				}
+			}
+	}
+	for (QTextFrame *child : frame->childFrames())
+		sanitizeFrame(child);
+}
+
+QString sanitizeNoteHtml(const QString &html)
+{
+	if (html.isEmpty())
+		return html;
+
+	// No layout is ever made for this document, so nothing gets drawn or
+	// sized, and SafeDocument refuses every resource the HTML points to.
+	SafeDocument doc;
+	doc.setHtml(html);
+
+	struct Span {
+		int pos, len;
+	};
+	QList<Span> images;
+	QTextCursor cursor(&doc);
+	for (QTextBlock block = doc.begin(); block.isValid(); block = block.next()) {
+		QTextBlockFormat bf = block.blockFormat();
+		if (bf.hasProperty(QTextFormat::BackgroundImageUrl)) {
+			clearBackgroundImage(bf);
+			cursor.setPosition(block.position());
+			cursor.setBlockFormat(bf);
+		}
+		for (auto it = block.begin(); !it.atEnd(); ++it) {
+			const QTextFragment frag = it.fragment();
+			QTextCharFormat cf = frag.charFormat();
+			if (cf.isImageFormat() || cf.objectType() != QTextFormat::NoObject) {
+				images.append({frag.position(), frag.length()});
+			} else if (cf.hasProperty(QTextFormat::BackgroundImageUrl)) {
+				clearBackgroundImage(cf);
+				cursor.setPosition(frag.position());
+				cursor.setPosition(frag.position() + frag.length(), QTextCursor::KeepAnchor);
+				cursor.setCharFormat(cf);
+			}
+		}
+	}
+	for (auto i = images.size() - 1; i >= 0; i--) {
+		cursor.setPosition(images[i].pos);
+		cursor.setPosition(images[i].pos + images[i].len, QTextCursor::KeepAnchor);
+		cursor.removeSelectedText();
+	}
+	sanitizeFrame(doc.rootFrame());
+	return doc.toHtml();
+}
+
+QVariant NoteEdit::loadResource(int, const QUrl &)
+{
+	return QVariant(QByteArray());
+}
+
+bool NoteEdit::canInsertFromMimeData(const QMimeData *source) const
+{
+	return source && (source->hasText() || source->hasHtml());
+}
 
 void NoteEdit::insertFromMimeData(const QMimeData *source)
 {
-	if (source && source->hasText()) {
-		const QString text = source->text();
-		if (askBeforeLargePaste && text.size() > LARGE_PASTE) {
-			const QString mb = QString::number(double(text.size()) / (1024 * 1024), 'f', 1);
-			auto answer = QMessageBox::question(this, T("ClipboardDock.LargePaste.Title"),
-							    T("ClipboardDock.LargePaste.Text").arg(mb));
-			if (answer != QMessageBox::Yes)
-				return;
-		}
-		textCursor().insertText(text);
+	if (!source)
+		return;
+
+	QString text;
+	if (source->hasText()) {
+		text = source->text();
+	} else if (source->hasHtml()) {
+		// HTML with no plain text version: keep only its words, read in a
+		// document that cannot load anything the HTML points to.
+		SafeDocument doc;
+		doc.setHtml(source->html());
+		text = doc.toPlainText();
+	} else {
 		return;
 	}
-	QTextEdit::insertFromMimeData(source);
+
+	if (text.size() > MAX_PASTE) {
+		QMessageBox box(QMessageBox::Warning, T("ClipboardDock.LargePaste.Title"),
+				T("ClipboardDock.TooLarge.Text").arg(MAX_PASTE / (1024 * 1024)), QMessageBox::Ok, this);
+		box.setTextFormat(Qt::PlainText);
+		box.exec();
+		return;
+	}
+	if (askBeforeLargePaste && text.size() > LARGE_PASTE) {
+		const QString mb = QString::number(double(text.size()) / (1024 * 1024), 'f', 1);
+		QMessageBox box(QMessageBox::Question, T("ClipboardDock.LargePaste.Title"),
+				T("ClipboardDock.LargePaste.Text").arg(mb), QMessageBox::Yes | QMessageBox::No, this);
+		box.setTextFormat(Qt::PlainText);
+		if (box.exec() != QMessageBox::Yes)
+			return;
+	}
+	textCursor().insertText(text);
 }
 
 // ----------------------------------------------------------- helpers
+
+// Note names are one short line of text.
+static const qsizetype MAX_NAME = 100;
+static QString cleanName(const QString &raw)
+{
+	QString name = raw;
+	for (QChar &c : name)
+		if (c.category() == QChar::Other_Control || c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
+			c = QLatin1Char(' ');
+	return name.simplified().left(MAX_NAME);
+}
 
 static QToolButton *makeButton(QWidget *parent, const QString &text, const QString &tip, bool checkable = false)
 {
@@ -294,7 +426,7 @@ void ClipboardDock::showNote(int index)
 	if (notes[index].html.isEmpty())
 		editor->clear();
 	else
-		editor->setHtml(notes[index].html);
+		editor->setHtml(sanitizeNoteHtml(notes[index].html));
 	loading = false;
 	editor->moveCursor(QTextCursor::End);
 	syncToolbar();
@@ -304,8 +436,8 @@ void ClipboardDock::addNote()
 {
 	bool ok = false;
 	QString name = QInputDialog::getText(this, T("ClipboardDock.Note.Add"), T("ClipboardDock.Note.NamePrompt"),
-					     QLineEdit::Normal, T("ClipboardDock.Note.DefaultName"), &ok)
-			       .trimmed();
+					     QLineEdit::Normal, T("ClipboardDock.Note.DefaultName"), &ok);
+	name = cleanName(name);
 	if (!ok || name.isEmpty())
 		return;
 	storeCurrent();
@@ -323,8 +455,8 @@ void ClipboardDock::renameNote()
 		return;
 	bool ok = false;
 	QString name = QInputDialog::getText(this, T("ClipboardDock.Note.Rename"), T("ClipboardDock.Note.NamePrompt"),
-					     QLineEdit::Normal, notes[current].name, &ok)
-			       .trimmed();
+					     QLineEdit::Normal, notes[current].name, &ok);
+	name = cleanName(name);
 	if (!ok || name.isEmpty())
 		return;
 	notes[current].name = name;
@@ -336,9 +468,12 @@ void ClipboardDock::deleteNote()
 {
 	if (current < 0 || notes.size() <= 1)
 		return;
-	auto answer = QMessageBox::question(this, T("ClipboardDock.Note.Delete"),
-					    T("ClipboardDock.Note.DeleteConfirm").arg(notes[current].name));
-	if (answer != QMessageBox::Yes)
+	// Plain text: a note name is never read as HTML (which could load files).
+	QMessageBox box(QMessageBox::Question, T("ClipboardDock.Note.Delete"),
+			T("ClipboardDock.Note.DeleteConfirm").arg(notes[current].name), QMessageBox::Yes | QMessageBox::No,
+			this);
+	box.setTextFormat(Qt::PlainText);
+	if (box.exec() != QMessageBox::Yes)
 		return;
 	notes.removeAt(current);
 	current = qMin(current, int(notes.size()) - 1);
@@ -495,6 +630,15 @@ void ClipboardDock::load()
 
 	obs_data_t *data = nullptr;
 	char *path = obs_module_config_path(NOTES_FILE);
+	if (path && os_get_file_size(path) > MAX_NOTES_FILE) {
+		// Far bigger than any real set of notes: do not read it into memory,
+		// keep it aside and start fresh.
+		obs_log(LOG_WARNING, "notes file is larger than %lld MB, not loading it",
+			(long long)(MAX_NOTES_FILE / (1024 * 1024)));
+		keepUnreadableFile(path);
+		bfree(path);
+		path = nullptr;
+	}
 	if (path) {
 		data = obs_data_create_from_json_file(path);
 		if (!data) {
@@ -516,7 +660,7 @@ void ClipboardDock::load()
 			obs_data_t *item = obs_data_array_item(arr, i);
 			if (!item)
 				continue;
-			QString name = QString::fromUtf8(obs_data_get_string(item, "name")).trimmed();
+			QString name = cleanName(QString::fromUtf8(obs_data_get_string(item, "name")));
 			if (name.isEmpty())
 				name = T("ClipboardDock.Note.DefaultName");
 			notes.append({name, QString::fromUtf8(obs_data_get_string(item, "html"))});

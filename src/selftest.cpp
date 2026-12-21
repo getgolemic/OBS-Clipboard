@@ -22,6 +22,10 @@ closes OBS so the normal shutdown path runs too. Release builds leave it out.
 #include <QDir>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QImage>
+#include <QTextDocument>
+#include <QTextEdit>
+#include <QUrl>
 #include <QMainWindow>
 #include <QMimeData>
 #include <QPalette>
@@ -54,6 +58,32 @@ static void shot(QWidget *w, const QString &name)
 {
 	pump(100);
 	w->grab().save(QDir(outDir).filePath(name + ".png"));
+}
+
+// True only if the document holds real image data for this URL (an empty
+// placeholder means loading was blocked).
+static bool resourceLoaded(QTextDocument *doc, const QUrl &url)
+{
+	const QVariant v = doc->resource(QTextDocument::ImageResource, url);
+	if (!v.isValid())
+		return false;
+	if (v.typeId() == QMetaType::QByteArray)
+		return !v.toByteArray().isEmpty();
+	return true;
+}
+
+// Counts pure red pixels on screen: the probe image is a red square.
+static int redPixels(QWidget *w)
+{
+	const QImage g = w->grab().toImage();
+	int n = 0;
+	for (int y = 0; y < g.height(); y++)
+		for (int x = 0; x < g.width(); x++) {
+			QColor c = g.pixelColor(x, y);
+			if (c.red() > 220 && c.green() < 30 && c.blue() < 30)
+				n++;
+		}
+	return n;
 }
 
 static QDockWidget *dockOf(QWidget *w)
@@ -166,6 +196,71 @@ void SelfTest::run(ClipboardDock *d)
 		d->editor->insertFromMimeData(&mime);
 		pump();
 		check(d->editor->toPlainText().contains("bold"), "html-only paste inserted text");
+	}
+
+	// Security: rich text in a note or a paste must never make OBS open files
+	// (a \\server\share path there would also leak the Windows login hash).
+	{
+		const QString probe = QDir(outDir).filePath("probe.png");
+		QImage img(40, 40, QImage::Format_ARGB32);
+		img.fill(Qt::red);
+		img.save(probe);
+		const QUrl fileUrl = QUrl::fromLocalFile(probe);
+		const QString html = QStringLiteral("<p>x<img src=\"%1\"><img src=\"%2\"></p>")
+					     .arg(fileUrl.toString(), probe);
+		// Control: a stock Qt text box does load and show it, so the probe works.
+		{
+			QTextEdit plain;
+			plain.resize(200, 100);
+			plain.setHtml(html);
+			plain.show();
+			pump(150);
+			int red = redPixels(plain.viewport());
+			obs_log(LOG_INFO, "[selftest] control: stock Qt text box shows %d red pixels", red);
+			check(red > 0, "control: stock Qt would load the local image (probe is valid)");
+		}
+
+		d->editor->setHtml(html);
+		pump(100);
+		d->editor->grab();
+		bool loaded = resourceLoaded(d->editor->document(), fileUrl) ||
+			      resourceLoaded(d->editor->document(), QUrl(probe));
+		obs_log(LOG_INFO, "[selftest] red pixels shown for note image: %d", redPixels(d->editor->viewport()));
+		check(!loaded && redPixels(d->editor->viewport()) == 0, "a note's <img> pointing at a local file is not loaded");
+
+		const QString bg = QStringLiteral("<body background=\"%1\"><p style=\"background-image:url('%1')\">y</p>"
+						  "<table background=\"%1\"><tr><td>z</td></tr></table></body>").arg(probe);
+		const QString clean = sanitizeNoteHtml(html + bg);
+		if (clean.contains("<img") || clean.contains("probe.png")) {
+			for (const QString &line : clean.split('\n'))
+				if (line.contains("probe.png") || line.contains("<img"))
+					obs_log(LOG_INFO, "[selftest] left in: %s", line.toUtf8().constData());
+		}
+		check(!clean.contains("<img") && !clean.contains("probe.png"), "saved notes are stripped of images and backgrounds");
+		d->editor->setHtml(clean);
+		pump(100);
+		check(redPixels(d->editor->viewport()) == 0, "stripped note shows nothing from the local file");
+
+		d->editor->clear();
+		QMimeData mime;
+		mime.setHtml(html);
+		d->editor->insertFromMimeData(&mime);
+		pump(100);
+		d->editor->grab();
+		loaded = resourceLoaded(d->editor->document(), fileUrl) ||
+			 resourceLoaded(d->editor->document(), QUrl(probe));
+		check(!loaded, "pasted html with <img> pointing at a local file is not loaded");
+		check(!d->editor->toHtml().contains("<img"), "pasted html keeps no images");
+
+		d->editor->clear();
+		QMimeData files;
+		files.setUrls({fileUrl});
+		if (d->editor->canInsertFromMimeData(&files))
+			d->editor->insertFromMimeData(&files);
+		pump();
+		check(!d->editor->toHtml().contains("<img") && d->editor->toPlainText().size() < 1000,
+		      "dropping a file adds at most its name, never its contents");
+		d->editor->clear();
 	}
 
 	// Live restyle, the way OBS swaps the app stylesheet and palette when the
