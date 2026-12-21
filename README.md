@@ -4,12 +4,12 @@
 
 A notes dock for OBS. Paste in your sponsor read or your script and it's right there while you're live.
 
+[![Downloads](https://img.shields.io/github/downloads/getgolemic/OBS-Clipboard/total?color=F5B52E)](https://github.com/getgolemic/OBS-Clipboard/releases)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)
 ![OBS](https://img.shields.io/badge/OBS%20Studio-tested%20on%2033-302E31)
 [![License: GPL v2](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
-[![Download for Windows](https://img.shields.io/badge/Download-for%20Windows-F5B52E?style=for-the-badge)](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
-[![Number of downloads](https://img.shields.io/github/downloads/getgolemic/OBS-Clipboard/total?style=for-the-badge&label=downloads&color=302E31)](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
+### [⬇ Download](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
 
 <sub>It's free. Only get it from this page, copies on other sites aren't mine.</sub>
 
