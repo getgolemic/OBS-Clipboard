@@ -8,7 +8,7 @@
 ![OBS](https://img.shields.io/badge/OBS%20Studio-tested%20on%2033-302E31)
 [![License: GPL v2](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
-### [⬇ Download the latest version](../../releases/latest)
+### [⬇ Download the latest version](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
 
 <sub>Free. Only download it from this GitHub page.</sub>
 
@@ -39,7 +39,7 @@
 ## Install
 
 1. Close OBS.
-2. Download `obs-clipboard-dock-1.0.0-windows-x64.zip` from the [latest release](../../releases/latest).
+2. Download `obs-clipboard-dock-1.0.0-windows-x64.zip` from the [latest release](https://github.com/getgolemic/OBS-Clipboard/releases/latest).
 3. Press **Windows + R**, paste this and press Enter:
    ```
    C:\ProgramData\obs-studio
@@ -101,7 +101,7 @@ Not one you'll meet with normal notes. The dock asks before a paste over about 2
 <details>
 <summary><b>A translation is wrong</b></summary>
 
-The translations were written with AI and most haven't been checked by native speakers. Corrections are welcome in the [Issues](../../issues). The text for each language is in `data/locale`.
+The translations were written with AI and most haven't been checked by native speakers. Corrections are welcome in the [Issues](https://github.com/getgolemic/OBS-Clipboard/issues). The text for each language is in `data/locale`.
 </details>
 
 ## Privacy and security
@@ -124,7 +124,7 @@ The first command downloads the OBS and Qt files it needs. The project is based 
 
 ## Help and ideas
 
-Found a bug or want something added? [Open an issue](../../issues).
+Found a bug or want something added? [Open an issue](https://github.com/getgolemic/OBS-Clipboard/issues).
 
 ## License
 
