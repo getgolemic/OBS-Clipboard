@@ -32,6 +32,7 @@ closes OBS so the normal shutdown path runs too. Release builds leave it out.
 #include <QPointer>
 #include <QSpinBox>
 #include <QTimer>
+#include <QToolButton>
 
 static QPointer<ClipboardDock> target;
 static QString outDir;
@@ -114,8 +115,16 @@ void SelfTest::run(ClipboardDock *d)
 
 	dw->show();
 	dw->raise();
+	obs_log(LOG_INFO, "[selftest] language %s: copy=\"%s\" placeholder=\"%s\" title=\"%s\" rtl=%d", obs_get_locale(),
+		d->copyButton->text().toUtf8().constData(), d->editor->placeholderText().toUtf8().constData(),
+		dw->windowTitle().toUtf8().constData(), d->isRightToLeft() ? 1 : 0);
 	shot(main, "main-window");
 	shot(d, "dock-docked");
+	if (qEnvironmentVariableIsSet("CLIPBOARD_SELFTEST_QUICK")) {
+		LOG("finished with %d failure(s)", failures);
+		QTimer::singleShot(300, main, &QWidget::close);
+		return;
+	}
 
 	// Float and re-dock, resizing while floating.
 	for (int i = 0; i < 10; i++) {
