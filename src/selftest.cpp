@@ -120,6 +120,34 @@ void SelfTest::run(ClipboardDock *d)
 		dw->windowTitle().toUtf8().constData(), d->isRightToLeft() ? 1 : 0);
 	shot(main, "main-window");
 	shot(d, "dock-docked");
+	{
+		// Toolbar: drawn icons, no menu arrows overlaid, alignment icon follows the text.
+		for (QToolButton *b : {d->renameButton, d->colorButton, d->alignButton, d->clearButton}) {
+			check(!b->icon().isNull(), "toolbar button has an icon");
+			check(b->popupMode() == QToolButton::DelayedPopup && b->menu() == nullptr,
+			      "toolbar button has no menu arrow");
+		}
+		d->showNote(0);
+		QTextCursor c(d->editor->document());
+		QTextBlockFormat bf;
+		bf.setAlignment(Qt::AlignHCenter);
+		c.mergeBlockFormat(bf);
+		d->editor->setTextCursor(c);
+		d->syncToolbar();
+		check(d->shownAlign == Qt::AlignHCenter, "align icon follows centred text");
+		QTextCharFormat cf;
+		cf.setForeground(QColor(200, 30, 30));
+		QTextCursor all(d->editor->document());
+		all.select(QTextCursor::Document);
+		all.mergeCharFormat(cf);
+		d->editor->setTextCursor(c);
+		d->syncToolbar();
+		check(d->shownColor == QColor(200, 30, 30), "colour icon follows text colour");
+		QPixmap row = d->grab(QRect(QPoint(0, 0), QSize(d->width(), d->alignButton->mapTo(d, QPoint(0, d->alignButton->height())).y() + 4)));
+		row.save(QDir(outDir).filePath("toolbar.png"));
+		d->clearFormatting();
+		check(d->shownAlign == Qt::AlignLeft && !d->shownColor.isValid(), "clear formatting resets icons");
+	}
 	if (qEnvironmentVariableIsSet("CLIPBOARD_SELFTEST_QUICK")) {
 		LOG("finished with %d failure(s)", failures);
 		QTimer::singleShot(300, main, &QWidget::close);

@@ -8,6 +8,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QList>
 #include <QString>
+#include <QMenu>
 #include <QTextDocument>
 #include <QTextEdit>
 #include <QTextObjectInterface>
@@ -108,6 +109,13 @@ private:
 	void clearFormatting();
 	void setLocked(bool locked);
 	void syncToolbar();
+	void refreshIcons();
+	void showMenuBelow(QToolButton *button, QMenu *menu);
+
+protected:
+	void changeEvent(QEvent *event) override;
+
+private:
 
 	QComboBox *noteSelect = nullptr;
 	QToolButton *addButton = nullptr;
@@ -125,6 +133,11 @@ private:
 	QToolButton *alignButton = nullptr;
 	QToolButton *clearButton = nullptr;
 	QWidget *formatBar = nullptr;
+	QMenu *colorMenu = nullptr;
+	QMenu *alignMenu = nullptr;
+	QColor shownColor;
+	Qt::Alignment shownAlign = Qt::AlignLeft;
+	bool refreshingIcons = false;
 
 	NoteEdit *editor = nullptr;
 

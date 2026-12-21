@@ -33,6 +33,10 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #include <QTextDocumentFragment>
 #include <QTextFragment>
 #include <QToolButton>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QEvent>
 #include <QVBoxLayout>
 
 #include <string>
@@ -205,6 +209,87 @@ static QToolButton *makeButton(QWidget *parent, const QString &text, const QStri
 	return b;
 }
 
+// Toolbar icons, drawn in the theme's own text colour so they match every
+// OBS theme (and are redrawn when the theme changes). No arrow overlays.
+enum class IconKind { Rename, Color, Align, Clear };
+
+static QIcon drawIcon(IconKind kind, const QColor &ink, const QColor &accent, Qt::Alignment align, qreal dpr)
+{
+	const int S = 16;
+	QPixmap pm(QSize(S, S) * dpr);
+	pm.setDevicePixelRatio(dpr);
+	pm.fill(Qt::transparent);
+	QPainter p(&pm);
+	p.setRenderHint(QPainter::Antialiasing);
+	QPen pen(ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+	p.setPen(pen);
+
+	switch (kind) {
+	case IconKind::Rename: {
+		// A pencil writing on a line: "edit the name".
+		p.save();
+		p.translate(9.0, 6.5);
+		p.rotate(135);
+		QPainterPath body;
+		body.moveTo(-6.5, -1.6);
+		body.lineTo(2.5, -1.6);
+		body.lineTo(6.5, 0.0);
+		body.lineTo(2.5, 1.6);
+		body.lineTo(-6.5, 1.6);
+		body.closeSubpath();
+		p.drawPath(body);
+		p.drawLine(QPointF(2.5, -1.6), QPointF(2.5, 1.6));
+		p.setBrush(ink);
+		QPainterPath lead;
+		lead.moveTo(5.0, -0.6);
+		lead.lineTo(6.5, 0.0);
+		lead.lineTo(5.0, 0.6);
+		lead.closeSubpath();
+		p.drawPath(lead);
+		p.restore();
+		p.drawLine(QPointF(1.5, 14.5), QPointF(8.0, 14.5));
+		break;
+	}
+	case IconKind::Color: {
+		// The letter A over a bar showing the current text colour.
+		QFont f;
+		f.setPixelSize(12);
+		f.setBold(true);
+		p.setFont(f);
+		p.drawText(QRectF(0, -1, S, 12), Qt::AlignCenter, QStringLiteral("A"));
+		p.setPen(Qt::NoPen);
+		p.setBrush(accent);
+		p.drawRoundedRect(QRectF(2.0, 12.0, 12.0, 3.5), 1.0, 1.0);
+		break;
+	}
+	case IconKind::Align: {
+		// Four lines laid out like the current alignment.
+		const qreal widths[4] = {12, 8, 12, 8};
+		for (int i = 0; i < 4; ++i) {
+			qreal w = (align & Qt::AlignJustify) ? 12 : widths[i];
+			qreal x = 2;
+			if (align & Qt::AlignHCenter)
+				x = 2 + (12 - w) / 2;
+			else if (align & Qt::AlignRight)
+				x = 14 - w;
+			qreal y = 3.0 + i * 3.4;
+			p.drawLine(QPointF(x, y), QPointF(x + w, y));
+		}
+		break;
+	}
+	case IconKind::Clear: {
+		// The usual "clear formatting" mark: a T with a small cross.
+		p.drawLine(QPointF(2.0, 2.5), QPointF(10.0, 2.5));
+		p.drawLine(QPointF(6.0, 2.5), QPointF(6.0, 12.5));
+		p.drawLine(QPointF(9.5, 9.5), QPointF(14.5, 14.5));
+		p.drawLine(QPointF(14.5, 9.5), QPointF(9.5, 14.5));
+		break;
+	}
+	}
+	p.end();
+	return QIcon(pm);
+}
+
 // Cursor over the selection, or over the whole note when nothing is selected.
 static QTextCursor targetCursor(QTextEdit *editor)
 {
@@ -248,7 +333,7 @@ void ClipboardDock::buildUi()
 	noteSelect->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 
 	addButton = makeButton(this, QStringLiteral("+"), T("ClipboardDock.Note.Add"));
-	renameButton = makeButton(this, QStringLiteral("\u270E"), T("ClipboardDock.Note.Rename"));
+	renameButton = makeButton(this, QString(), T("ClipboardDock.Note.Rename"));
 	deleteButton = makeButton(this, QStringLiteral("\u2212"), T("ClipboardDock.Note.Delete"));
 	copyButton = makeButton(this, T("ClipboardDock.Copy"), T("ClipboardDock.Copy.Tip"));
 	lockButton = makeButton(this, QStringLiteral("\U0001F512"), T("ClipboardDock.Lock.Tip"), true);
@@ -289,33 +374,33 @@ void ClipboardDock::buildUi()
 	f.setUnderline(true);
 	underlineButton->setFont(f);
 
-	colorButton = makeButton(formatBar, QStringLiteral("A"), T("ClipboardDock.Color.Tip"));
-	colorButton->setPopupMode(QToolButton::MenuButtonPopup);
-	auto *colorMenu = new QMenu(colorButton);
+	// Colour and alignment open their menu on a plain click, with no arrow
+	// drawn on top of the icon.
+	colorButton = makeButton(formatBar, QString(), T("ClipboardDock.Color.Tip"));
+	colorMenu = new QMenu(colorButton);
 	colorMenu->addAction(T("ClipboardDock.Color.Pick"), this, &ClipboardDock::pickColor);
 	colorMenu->addAction(T("ClipboardDock.Color.Theme"), this,
 			     [this]() { clearProperty(QTextFormat::ForegroundBrush); });
-	colorButton->setMenu(colorMenu);
-	connect(colorButton, &QToolButton::clicked, this, &ClipboardDock::pickColor);
+	connect(colorButton, &QToolButton::clicked, this, [this]() { showMenuBelow(colorButton, colorMenu); });
 
-	alignButton = makeButton(formatBar, QStringLiteral("\u2261"), T("ClipboardDock.Align.Tip"));
-	alignButton->setPopupMode(QToolButton::InstantPopup);
-	auto *alignMenu = new QMenu(alignButton);
-	auto addAlign = [this, alignMenu](const char *key, Qt::Alignment a) {
+	alignButton = makeButton(formatBar, QString(), T("ClipboardDock.Align.Tip"));
+	alignMenu = new QMenu(alignButton);
+	auto addAlign = [this](const char *key, Qt::Alignment a) {
 		alignMenu->addAction(T(key), this, [this, a]() {
 			QTextCursor cursor = targetCursor(editor);
 			QTextBlockFormat bf;
 			bf.setAlignment(a);
 			cursor.mergeBlockFormat(bf);
+			syncToolbar();
 		});
 	};
 	addAlign("ClipboardDock.Align.Left", Qt::AlignLeft);
 	addAlign("ClipboardDock.Align.Center", Qt::AlignHCenter);
 	addAlign("ClipboardDock.Align.Right", Qt::AlignRight);
 	addAlign("ClipboardDock.Align.Justify", Qt::AlignJustify);
-	alignButton->setMenu(alignMenu);
+	connect(alignButton, &QToolButton::clicked, this, [this]() { showMenuBelow(alignButton, alignMenu); });
 
-	clearButton = makeButton(formatBar, QStringLiteral("\u2298"), T("ClipboardDock.Clear.Tip"));
+	clearButton = makeButton(formatBar, QString(), T("ClipboardDock.Clear.Tip"));
 
 	auto *formatRow = new QHBoxLayout(formatBar);
 	formatRow->setContentsMargins(0, 0, 0, 0);
@@ -598,6 +683,47 @@ void ClipboardDock::syncToolbar()
 	boldButton->setChecked(font.bold());
 	italicButton->setChecked(font.italic());
 	underlineButton->setChecked(font.underline());
+
+	QColor color = fmt.hasProperty(QTextFormat::ForegroundBrush) ? fmt.foreground().color() : QColor();
+	Qt::Alignment align = editor->textCursor().blockFormat().alignment() & Qt::AlignHorizontal_Mask;
+	if (!(align & (Qt::AlignHCenter | Qt::AlignRight | Qt::AlignJustify)))
+		align = Qt::AlignLeft;
+	if (color != shownColor || align != shownAlign || colorButton->icon().isNull()) {
+		shownColor = color;
+		shownAlign = align;
+		refreshIcons();
+	}
+}
+
+void ClipboardDock::refreshIcons()
+{
+	if (refreshingIcons)
+		return;
+	refreshingIcons = true;
+	const QColor ink = palette().color(QPalette::ButtonText);
+	const QColor accent = shownColor.isValid() ? shownColor : editor->palette().color(QPalette::Text);
+	const qreal dpr = devicePixelRatioF();
+	renameButton->setIcon(drawIcon(IconKind::Rename, ink, accent, shownAlign, dpr));
+	colorButton->setIcon(drawIcon(IconKind::Color, ink, accent, shownAlign, dpr));
+	alignButton->setIcon(drawIcon(IconKind::Align, ink, accent, shownAlign, dpr));
+	clearButton->setIcon(drawIcon(IconKind::Clear, ink, accent, shownAlign, dpr));
+	refreshingIcons = false;
+}
+
+void ClipboardDock::showMenuBelow(QToolButton *button, QMenu *menu)
+{
+	const QPoint below = button->mapToGlobal(QPoint(0, button->height()));
+	menu->exec(below);
+	button->setDown(false);
+}
+
+void ClipboardDock::changeEvent(QEvent *event)
+{
+	QWidget::changeEvent(event);
+	// Theme switched, or the dock moved to a screen with another scale.
+	if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange ||
+	    event->type() == QEvent::DevicePixelRatioChange)
+		refreshIcons();
 }
 
 // ----------------------------------------------------------- storage
