@@ -8,7 +8,8 @@ A notes dock for OBS. Paste in your sponsor read or your script and it's right t
 ![OBS](https://img.shields.io/badge/OBS%20Studio-tested%20on%2033-302E31)
 [![License: GPL v2](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
-### [⬇ Download](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
+[![Download for Windows](https://img.shields.io/badge/Download-for%20Windows-F5B52E?style=for-the-badge)](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
+[![Number of downloads](https://img.shields.io/github/downloads/getgolemic/OBS-Clipboard/total?style=for-the-badge&label=downloads&color=302E31)](https://github.com/getgolemic/OBS-Clipboard/releases/latest)
 
 <sub>It's free. Only get it from this page, copies on other sites aren't mine.</sub>
 
