@@ -103,23 +103,11 @@ Run the installer first. Then make a `plugins\obs-clipboard-dock` folder inside 
 The dock comes in 57 languages, but AI did the translations and most of them haven't been checked by someone who speaks the language. If you spot something off, [tell me](https://github.com/getgolemic/OBS-Clipboard/issues) and I'll fix it.
 </details>
 
-## About me
+## Who made this?
 
-<img src="docs/images/keystar.png" alt="Keystar" width="96" align="left">
+Made by [Keystar](https://www.twitch.tv/keystar_), part of [Golemic](https://github.com/getgolemic). I also made [Gamepad Display](https://github.com/getgolemic/gamepad-display), a controller overlay for OBS.
 
-Hey, I'm **Keystar**! Content creator, tech nerd, and I've been playing FPS games since I was a kid. I also made [Gamepad Display](https://github.com/getgolemic/gamepad-display), a controller overlay for OBS. Come say hi and tell me what you think!
-
-<br clear="left">
-
-[![Twitch](https://img.shields.io/badge/Twitch-keystar__-9146FF?logo=twitch&logoColor=white)](https://www.twitch.tv/keystar_)
-[![YouTube](https://img.shields.io/badge/YouTube-@Keystar__YT-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@Keystar_YT)
-[![X](https://img.shields.io/badge/X-@LPLC__Keystar-000000?logo=x&logoColor=white)](https://x.com/LPLC_Keystar)
-[![TikTok](https://img.shields.io/badge/TikTok-@keystar__twitch-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@keystar_twitch)
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/JvHxukTC6A)
-[![Instagram](https://img.shields.io/badge/Instagram-keystar__twitch-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/keystar_twitch)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-keystar-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/keystar)
-
-Found a bug, or there's something you'd want in it? [Open an issue](https://github.com/getgolemic/OBS-Clipboard/issues). And if it helps your stream, a ⭐ on the repo really helps!
+Found a bug, or there's something you'd want in it? [Open an issue](https://github.com/getgolemic/OBS-Clipboard/issues).
 
 ## Build it yourself
 
