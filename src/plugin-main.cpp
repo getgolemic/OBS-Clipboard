@@ -39,8 +39,10 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 	if (event != OBS_FRONTEND_EVENT_EXIT)
 		return;
 	// Save before OBS tears the UI down, so nothing typed is lost.
-	if (dock)
+	if (dock) {
 		dock->save();
+		dock->unregisterHotkeys();
+	}
 	// Unhook here: by the time modules unload, the frontend API is already
 	// gone and removing the callback then only logs a warning.
 	obs_frontend_remove_event_callback(on_frontend_event, nullptr);

@@ -12,6 +12,7 @@ closes OBS so the normal shutdown path runs too. Release builds leave it out.
 
 #include "selftest.hpp"
 #include "clipboard-dock.hpp"
+#include "prompter.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -33,6 +34,11 @@ closes OBS so the normal shutdown path runs too. Release builds leave it out.
 #include <QSpinBox>
 #include <QTimer>
 #include <QToolButton>
+#include <QSlider>
+#include <QLabel>
+#include <QStackedLayout>
+#include <QPainter>
+#include <QFile>
 
 static QPointer<ClipboardDock> target;
 static QString outDir;
@@ -113,8 +119,18 @@ void SelfTest::run(ClipboardDock *d)
 	if (!dw)
 		return;
 
+	if (qEnvironmentVariableIsSet("CLIPBOARD_SELFTEST_HIDE")) {
+		// Keep the test OBS off the person's screen; grabs still render.
+		main->setWindowOpacity(0.0);
+	}
 	dw->show();
 	dw->raise();
+	if (qEnvironmentVariableIsSet("CLIPBOARD_SELFTEST_PROMPTER")) {
+		prompter(d, dw, main);
+		LOG("finished with %d failure(s)", failures);
+		QTimer::singleShot(300, main, &QWidget::close);
+		return;
+	}
 	obs_log(LOG_INFO, "[selftest] language %s: copy=\"%s\" placeholder=\"%s\" title=\"%s\" rtl=%d", obs_get_locale(),
 		d->copyButton->text().toUtf8().constData(), d->editor->placeholderText().toUtf8().constData(),
 		dw->windowTitle().toUtf8().constData(), d->isRightToLeft() ? 1 : 0);
@@ -336,6 +352,242 @@ void SelfTest::run(ClipboardDock *d)
 
 	LOG("finished with %d failure(s)", failures);
 	QTimer::singleShot(300, main, &QWidget::close);
+}
+
+// Long script: a heading, a coloured bold line, then many plain paragraphs.
+static QString longScript(int paragraphs)
+{
+	QString h = QStringLiteral("<p><span style='font-size:20pt; font-weight:700; color:#e8a200'>Stream intro</span></p>"
+				   "<p><b>Quick thing before we start.</b> This part is sponsored by Mossback.</p>");
+	for (int i = 0; i < paragraphs; i++)
+		h += QStringLiteral("<p>Paragraph %1. Hey, welcome in! Grab a drink and get comfy, because tonight is a long "
+				    "one and we are doing ranked until ten.</p>")
+			     .arg(i + 1);
+	return h;
+}
+
+static QImage stack(const QList<QImage> &imgs)
+{
+	int w = 0, h = 0;
+	for (const QImage &i : imgs) {
+		w = std::max(w, i.width());
+		h += i.height() + 6;
+	}
+	QImage out(w, h, QImage::Format_ARGB32);
+	out.fill(QColor(128, 128, 128));
+	QPainter p(&out);
+	int y = 0;
+	for (const QImage &i : imgs) {
+		p.drawImage(0, y, i);
+		y += i.height() + 6;
+	}
+	return out;
+}
+
+void SelfTest::prompter(ClipboardDock *d, QDockWidget *dw, QMainWindow *main)
+{
+	Q_UNUSED(main);
+	PrompterView *pv = d->prompter;
+	const QString mode = qEnvironmentVariable("CLIPBOARD_SELFTEST_PROMPTER");
+
+	// Hotkeys: registered, and a binding saved last run comes back.
+	bool allIds = true;
+	for (obs_hotkey_id id : d->hotkeys)
+		allIds = allIds && id != OBS_INVALID_HOTKEY_ID;
+	check(allIds, "4 prompter hotkeys registered");
+	auto bindingJson = [&](int i) {
+		obs_data_array_t *a = obs_hotkey_save(d->hotkeys[i]);
+		obs_data_t *wrap = obs_data_create();
+		obs_data_set_array(wrap, "b", a);
+		QString j = QString::fromUtf8(obs_data_get_json(wrap));
+		obs_data_release(wrap);
+		obs_data_array_release(a);
+		return j;
+	};
+	if (mode == "hotkey-check") {
+		check(bindingJson(ClipboardDock::HotkeyFaster).contains("OBS_KEY_F13"),
+		      "hotkey binding restored after restart");
+		check(d->notes.size() > 0 && d->notes[0].wpm == 175, "speed per note restored after restart");
+		check(d->prompterSize == 34, "prompter text size restored after restart");
+		return;
+	}
+	check(bindingJson(ClipboardDock::HotkeyPlayPause).indexOf("OBS_KEY_") < 0, "hotkeys have no default keys");
+
+	// Older notes file (no speed saved): every note gets the default.
+	bool allDefault = true;
+	for (const Note &n : d->notes)
+		allDefault = allDefault && n.wpm == PrompterView::DEFAULT_WPM;
+	check(allDefault, "older notes file loads with 140 words/min");
+
+	// Empty note: Play goes to the editor instead.
+	d->storeCurrent();
+	d->notes.append({QStringLiteral("Prompter test"), QString()});
+	d->current = int(d->notes.size()) - 1;
+	d->refreshNoteList();
+	d->showNote(d->current);
+	pump(100);
+	const int emptyIndex = d->current;
+	d->openPrompter();
+	pump(100);
+	check(d->pages->currentWidget() == d->notesPage, "Play on an empty note stays on the notes");
+
+	// A long script, locked.
+	d->editor->setHtml(longScript(3000));
+	d->storeCurrent();
+	d->setLocked(true);
+	const QString before = d->editor->document()->toHtml();
+	const QString noteBefore = d->notes[d->current].html;
+
+	dw->setFloating(true);
+	dw->resize(320, 620);
+	pump(300);
+	QElapsedTimer openT;
+	openT.start();
+	d->openPrompter();
+	const qint64 openMs = openT.elapsed();
+	LOG("prompter opened a %lld-word script in %lld ms", (long long)pv->words, (long long)openMs);
+	check(d->pages->currentWidget() == pv, "Play opens the prompter on a locked note");
+	check(pv->countingDown() && pv->countdown == 3, "countdown starts at 3");
+	pump(150);
+	QList<QImage> narrow;
+	narrow << d->grab().toImage();
+	shot(d, "p-countdown");
+	pump(3200);
+	check(pv->rolling(), "rolling after the countdown");
+
+	// Pace: progress per second = wpm / 60 / words.
+	pv->frames = 0;
+	pv->worstGapMs = 0;
+	pv->worstPaintUs = 0;
+	const double p0 = pv->progress();
+	QElapsedTimer t;
+	t.start();
+	pump(4000);
+	const double secs = t.elapsed() / 1000.0;
+	const double got = pv->progress() - p0;
+	const double want = secs * pv->speed() / 60.0 / pv->words;
+	LOG("pace: moved %.6f, expected %.6f over %.2f s; %d frames (%.1f fps), worst gap %lld ms, worst paint %lld us",
+	    got, want, secs, pv->frames, pv->frames / secs, (long long)pv->worstGapMs, (long long)pv->worstPaintUs);
+	check(std::abs(got - want) < want * 0.05, "scroll pace matches words per minute (within 5%)");
+	check(pv->frames / secs > 45, "scrolls at over 45 frames per second");
+	check(pv->worstGapMs < 100, "no frame gap of 100 ms or more");
+	check(!pv->bar->isVisible(), "controls hide while rolling");
+	narrow << d->grab().toImage();
+	shot(d, "p-rolling-narrow");
+
+	// Speed change while the bar is hidden: flashes, saved for this note.
+	pv->changeSpeed(15);
+	pump(50);
+	check(!pv->toastText.isEmpty() && pv->speed() == 155, "speed change flashes while controls are hidden");
+	check(d->notes[d->current].wpm == 155, "speed saved on the note");
+	narrow << d->grab().toImage();
+
+	// Mouse movement brings the bar back.
+	QMouseEvent move(QEvent::MouseMove, QPointF(50, 50), QPointF(50, 50), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+	QApplication::sendEvent(pv, &move);
+	pump(100);
+	check(pv->bar->isVisible(), "moving the mouse shows the controls");
+	narrow << d->grab().toImage();
+	shot(d, "p-controls");
+	pump(2100);
+	check(!pv->bar->isVisible(), "controls hide again after 1.8 s");
+
+	// Resizing and text size keep the place.
+	double before2 = pv->progress();
+	dw->resize(900, 240);
+	pump(300);
+	check(std::abs(pv->progress() - before2) < 0.01, "resizing keeps the place in the script");
+	QList<QImage> wide;
+	wide << d->grab().toImage();
+	shot(d, "p-rolling-wide");
+	before2 = pv->progress();
+	pv->changeTextSize(8);
+	pump(200);
+	check(std::abs(pv->progress() - before2) < 0.01 && pv->textSize() == 34, "bigger text keeps the place");
+	wide << d->grab().toImage();
+	pv->setSpeed(175);
+
+	// Wheel while paused scrolls; while rolling changes speed.
+	pv->pause();
+	const double pp = pv->progress();
+	QWheelEvent wheel(QPointF(50, 50), pv->mapToGlobal(QPointF(50, 50)), QPoint(), QPoint(0, -120), Qt::NoButton,
+			  Qt::NoModifier, Qt::NoScrollPhase, false);
+	QApplication::sendEvent(pv, &wheel);
+	check(pv->progress() > pp && pv->speed() == 175, "wheel scrolls while paused");
+	pv->play();
+	check(pv->rolling(), "resume has no countdown");
+	QWheelEvent up(QPointF(50, 50), pv->mapToGlobal(QPointF(50, 50)), QPoint(), QPoint(0, 120), Qt::NoButton,
+		       Qt::NoModifier, Qt::NoScrollPhase, false);
+	QApplication::sendEvent(pv, &up);
+	check(pv->speed() == 180, "wheel up while rolling is faster");
+	pv->changeSpeed(-5);
+
+	// Keys.
+	QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+	QApplication::sendEvent(pv, &space);
+	check(!pv->rolling(), "Space pauses");
+	QKeyEvent upKey(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+	QApplication::sendEvent(pv, &upKey);
+	check(pv->speed() == 180, "Up is faster");
+	QKeyEvent downKey(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+	QApplication::sendEvent(pv, &downKey);
+	check(pv->speed() == 175, "Down is slower");
+
+	// Back to top while rolling counts down again; hotkeys act on the prompter.
+	d->onHotkey(ClipboardDock::HotkeyPlayPause);
+	check(pv->rolling(), "play/pause hotkey resumes");
+	d->onHotkey(ClipboardDock::HotkeyTop);
+	check(pv->progress() == 0 && pv->countingDown(), "back to top while rolling counts down again");
+	d->onHotkey(ClipboardDock::HotkeyFaster);
+	check(pv->speed() == 180, "faster hotkey");
+	d->onHotkey(ClipboardDock::HotkeySlower);
+	check(pv->speed() == 175, "slower hotkey");
+
+	// The end: stops, says so, and Play starts over from the top.
+	pv->roll();
+	pv->pos = 0.9999999;
+	pump(200);
+	check(!pv->rolling() && pv->progress() >= 1 && !pv->toastText.isEmpty(), "stops at the end of the note");
+	pv->play();
+	check(pv->progress() == 0 && pv->countingDown(), "Play at the end restarts from the top");
+
+	// Esc goes back to the notes; the note is untouched.
+	QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+	QApplication::sendEvent(pv, &esc);
+	pump(100);
+	check(d->pages->currentWidget() == d->notesPage, "Esc goes back to the notes");
+	check(d->editor->document()->toHtml() == before && d->notes[d->current].html == noteBefore,
+	      "the note's text and formatting are unchanged");
+
+	// Play/pause hotkey from the notes opens the prompter.
+	d->onHotkey(ClipboardDock::HotkeyPlayPause);
+	pump(100);
+	check(d->pages->currentWidget() == pv, "play/pause hotkey opens the prompter from the notes");
+	d->closePrompter();
+
+	// Light theme look, docked, then the picture for the person.
+	stack(narrow).save(QDir(outDir).filePath("prompter-narrow.png"));
+	stack(wide).save(QDir(outDir).filePath("prompter-wide.png"));
+
+	// Leave state for the restart check: a binding, speed on note 0, text size.
+	d->setLocked(false);
+	d->showNote(0);
+	d->notes[0].wpm = 175;
+	d->prompterSize = 34;
+	obs_data_array_t *arr = obs_data_array_create();
+	obs_data_t *k = obs_data_create();
+	obs_data_set_string(k, "key", "OBS_KEY_F13");
+	obs_data_array_push_back(arr, k);
+	obs_data_release(k);
+	obs_hotkey_load(d->hotkeys[ClipboardDock::HotkeyFaster], arr);
+	obs_data_array_release(arr);
+	if (emptyIndex >= 0 && emptyIndex < d->notes.size()) {
+		d->notes.removeAt(emptyIndex);
+		d->refreshNoteList();
+		d->showNote(0);
+	}
+	dw->setFloating(false);
+	d->save();
 }
 
 static void on_event(enum obs_frontend_event event, void *)

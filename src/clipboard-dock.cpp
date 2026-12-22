@@ -38,12 +38,19 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #include <QPixmap>
 #include <QEvent>
 #include <QVBoxLayout>
+#include <QStackedLayout>
+#include <QPointer>
+#include <QResizeEvent>
 
+#include "prompter.hpp"
+
+#include <algorithm>
 #include <string>
 
 #define T(key) QString::fromUtf8(obs_module_text(key))
 
 static const char *NOTES_FILE = "notes.json";
+static QPointer<ClipboardDock> hotkeyDock;
 // A notes file above this size is not loaded (a real one is a few MB at most).
 static const int64_t MAX_NOTES_FILE = 128LL * 1024 * 1024;
 
@@ -211,7 +218,7 @@ static QToolButton *makeButton(QWidget *parent, const QString &text, const QStri
 
 // Toolbar icons, drawn in the theme's own text colour so they match every
 // OBS theme (and are redrawn when the theme changes). No arrow overlays.
-enum class IconKind { Rename, Color, Align, Clear, Trash, LockOpen, LockClosed };
+enum class IconKind { Rename, Color, Align, Clear, Trash, LockOpen, LockClosed, Play };
 
 static QIcon drawIcon(IconKind kind, const QColor &ink, const QColor &accent, Qt::Alignment align, qreal dpr)
 {
@@ -341,6 +348,12 @@ static QIcon drawIcon(IconKind kind, const QColor &ink, const QColor &accent, Qt
 		p.drawRoundedRect(QRectF(3.0, 7.5, 10.0, 7.0), 1.5, 1.5);
 		break;
 	}
+	case IconKind::Play: {
+		p.setPen(Qt::NoPen);
+		p.setBrush(ink);
+		p.drawPolygon(QPolygonF({QPointF(4.5, 2.8), QPointF(4.5, 13.2), QPointF(13.0, 8.0)}));
+		break;
+	}
 	}
 	p.end();
 	return QIcon(pm);
@@ -367,6 +380,7 @@ ClipboardDock::ClipboardDock(QWidget *parent) : QWidget(parent)
 	connect(&saveTimer, &QTimer::timeout, this, &ClipboardDock::save);
 
 	buildUi();
+	registerHotkeys();
 	load();
 }
 
@@ -374,6 +388,9 @@ ClipboardDock::~ClipboardDock()
 {
 	if (saveTimer.isActive())
 		save();
+	if (hotkeyDock == this)
+		hotkeyDock = nullptr;
+	obs_data_release(keptKeys);
 }
 
 void ClipboardDock::buildUi()
@@ -394,15 +411,27 @@ void ClipboardDock::buildUi()
 	copyButton = makeButton(this, T("ClipboardDock.Copy"), T("ClipboardDock.Copy.Tip"));
 	lockButton = makeButton(this, QString(), T("ClipboardDock.Lock.Tip"), true);
 
-	auto *noteRow = new QHBoxLayout();
+	playButton = makeButton(this, QString(), T("ClipboardDock.Prompter.Play"));
+
+	// The buttons go next to the note list, or under it when the dock is too
+	// narrow for both (see fitNoteRow).
+	noteButtons = new QWidget(this);
+	auto *buttonRow = new QHBoxLayout(noteButtons);
+	buttonRow->setContentsMargins(0, 0, 0, 0);
+	buttonRow->setSpacing(2);
+	buttonRow->addWidget(playButton);
+	buttonRow->addWidget(addButton);
+	buttonRow->addWidget(renameButton);
+	buttonRow->addWidget(deleteButton);
+	buttonRow->addWidget(copyButton);
+	buttonRow->addWidget(lockButton);
+	buttonRow->addStretch(1);
+
+	noteRow = new QBoxLayout(QBoxLayout::LeftToRight);
 	noteRow->setContentsMargins(0, 0, 0, 0);
 	noteRow->setSpacing(2);
 	noteRow->addWidget(noteSelect, 1);
-	noteRow->addWidget(addButton);
-	noteRow->addWidget(renameButton);
-	noteRow->addWidget(deleteButton);
-	noteRow->addWidget(copyButton);
-	noteRow->addWidget(lockButton);
+	noteRow->addWidget(noteButtons);
 
 	// Row 2: formatting.
 	formatBar = new QWidget(this);
@@ -476,12 +505,32 @@ void ClipboardDock::buildUi()
 	editor->setPlaceholderText(T("ClipboardDock.Placeholder"));
 	editor->setTabChangesFocus(false);
 
-	auto *layout = new QVBoxLayout(this);
+	notesPage = new QWidget(this);
+	auto *layout = new QVBoxLayout(notesPage);
 	layout->setContentsMargins(4, 4, 4, 4);
 	layout->setSpacing(4);
 	layout->addLayout(noteRow);
 	layout->addWidget(formatBar);
 	layout->addWidget(editor, 1);
+
+	// The prompter takes the whole dock while it runs.
+	prompter = new PrompterView(this);
+	pages = new QStackedLayout(this);
+	pages->setContentsMargins(0, 0, 0, 0);
+	pages->addWidget(notesPage);
+	pages->addWidget(prompter);
+	connect(prompter, &PrompterView::exitRequested, this, &ClipboardDock::closePrompter);
+	connect(prompter, &PrompterView::speedChanged, this, [this](int wpm) {
+		if (current >= 0 && current < notes.size() && notes[current].wpm != wpm) {
+			notes[current].wpm = wpm;
+			scheduleSave();
+		}
+	});
+	connect(prompter, &PrompterView::textSizeChanged, this, [this](int size) {
+		prompterSize = size;
+		scheduleSave();
+	});
+	connect(playButton, &QToolButton::clicked, this, &ClipboardDock::openPrompter);
 
 	// Wiring.
 	connect(noteSelect, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -765,6 +814,7 @@ void ClipboardDock::refreshIcons()
 	alignButton->setIcon(drawIcon(IconKind::Align, ink, accent, shownAlign, dpr));
 	clearButton->setIcon(drawIcon(IconKind::Clear, ink, accent, shownAlign, dpr));
 	deleteButton->setIcon(drawIcon(IconKind::Trash, ink, accent, shownAlign, dpr));
+	playButton->setIcon(drawIcon(IconKind::Play, ink, accent, shownAlign, dpr));
 	// Locked: a white closed padlock on a red button, the same in every theme,
 	// so it is obvious at a glance that the note cannot be edited.
 	if (locked) {
@@ -793,6 +843,112 @@ void ClipboardDock::changeEvent(QEvent *event)
 	if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange ||
 	    event->type() == QEvent::DevicePixelRatioChange)
 		refreshIcons();
+}
+
+void ClipboardDock::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	fitNoteRow();
+}
+
+void ClipboardDock::fitNoteRow()
+{
+	// One row when the note list and all the buttons fit, two rows otherwise.
+	const int need = noteSelect->minimumSizeHint().width() + noteButtons->sizeHint().width() + 12;
+	const auto dir = width() >= need ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
+	if (noteRow->direction() != dir)
+		noteRow->setDirection(dir);
+}
+
+void ClipboardDock::openPrompter()
+{
+	if (current < 0 || current >= notes.size())
+		return;
+	if (editor->toPlainText().trimmed().isEmpty()) {
+		// Nothing to read yet: go type or paste something first.
+		editor->setFocus(Qt::OtherFocusReason);
+		return;
+	}
+	storeCurrent();
+	// Reads a copy of what the editor shows; the note itself is not changed.
+	prompter->open(editor->document()->toHtml(), editor->document()->defaultFont(), notes[current].wpm,
+		       prompterSize);
+	pages->setCurrentWidget(prompter);
+	prompter->setFocus(Qt::OtherFocusReason);
+}
+
+void ClipboardDock::closePrompter()
+{
+	prompter->close();
+	pages->setCurrentWidget(notesPage);
+	playButton->setFocus(Qt::OtherFocusReason);
+}
+
+void ClipboardDock::onHotkey(int action)
+{
+	const bool open = pages->currentWidget() == prompter;
+	switch (action) {
+	case HotkeyPlayPause:
+		if (open)
+			prompter->togglePlay();
+		else
+			openPrompter();
+		break;
+	case HotkeyFaster:
+		if (open)
+			prompter->changeSpeed(5);
+		break;
+	case HotkeySlower:
+		if (open)
+			prompter->changeSpeed(-5);
+		break;
+	case HotkeyTop:
+		if (open)
+			prompter->backToTop();
+		break;
+	}
+}
+
+// Hotkeys fire on OBS's hotkey thread: hand them to the UI thread, and only
+// act if the dock still exists by then.
+
+static void hotkeyPressed(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed)
+		return;
+	const int action = int(reinterpret_cast<intptr_t>(data));
+	QMetaObject::invokeMethod(
+		qApp,
+		[action]() {
+			if (hotkeyDock)
+				hotkeyDock->onHotkey(action);
+		},
+		Qt::QueuedConnection);
+}
+
+static const char *HOTKEY_NAMES[ClipboardDock::HotkeyCount] = {
+	"ClipboardDock.Prompter.PlayPause", "ClipboardDock.Prompter.Faster", "ClipboardDock.Prompter.Slower",
+	"ClipboardDock.Prompter.Top"};
+
+void ClipboardDock::registerHotkeys()
+{
+	hotkeyDock = this;
+	for (int i = 0; i < HotkeyCount; i++) {
+		// Shown in Settings > Hotkeys as "ClipBoard: ...". No keys by default.
+		const QString label = QStringLiteral("ClipBoard: ") + T(HOTKEY_NAMES[i]);
+		hotkeys[i] = obs_hotkey_register_frontend(HOTKEY_NAMES[i], label.toUtf8().constData(), hotkeyPressed,
+							  reinterpret_cast<void *>(intptr_t(i)));
+	}
+}
+
+void ClipboardDock::unregisterHotkeys()
+{
+	for (obs_hotkey_id &id : hotkeys) {
+		if (id != OBS_INVALID_HOTKEY_ID)
+			obs_hotkey_unregister(id);
+		id = OBS_INVALID_HOTKEY_ID;
+	}
+	hotkeyDock = nullptr;
 }
 
 // ----------------------------------------------------------- storage
@@ -858,12 +1014,29 @@ void ClipboardDock::load()
 			QString name = cleanName(QString::fromUtf8(obs_data_get_string(item, "name")));
 			if (name.isEmpty())
 				name = T("ClipboardDock.Note.DefaultName");
-			notes.append({name, QString::fromUtf8(obs_data_get_string(item, "html"))});
+			Note note{name, QString::fromUtf8(obs_data_get_string(item, "html"))};
+			// Files from before the prompter have no speed: use the default.
+			if (obs_data_has_user_value(item, "wpm"))
+				note.wpm = std::clamp(int(obs_data_get_int(item, "wpm")), PrompterView::MIN_WPM,
+						      PrompterView::MAX_WPM);
+			notes.append(note);
 			obs_data_release(item);
 		}
 		obs_data_array_release(arr);
 		current = int(obs_data_get_int(data, "current"));
 		wantLocked = obs_data_get_bool(data, "locked");
+		if (obs_data_has_user_value(data, "prompter_size"))
+			prompterSize = std::clamp(int(obs_data_get_int(data, "prompter_size")), PrompterView::MIN_SIZE,
+						  PrompterView::MAX_SIZE);
+		obs_data_t *keys = obs_data_get_obj(data, "hotkeys");
+		for (int i = 0; keys && i < HotkeyCount; i++) {
+			obs_data_array_t *binding = obs_data_get_array(keys, HOTKEY_NAMES[i]);
+			if (binding && hotkeys[i] != OBS_INVALID_HOTKEY_ID)
+				obs_hotkey_load(hotkeys[i], binding);
+			obs_data_array_release(binding);
+		}
+		obs_data_release(keptKeys);
+		keptKeys = keys;
 		obs_data_release(data);
 	}
 
@@ -895,6 +1068,7 @@ void ClipboardDock::save()
 		obs_data_t *item = obs_data_create();
 		obs_data_set_string(item, "name", n.name.toUtf8().constData());
 		obs_data_set_string(item, "html", n.html.toUtf8().constData());
+		obs_data_set_int(item, "wpm", n.wpm);
 		obs_data_array_push_back(arr, item);
 		obs_data_release(item);
 	}
@@ -902,6 +1076,20 @@ void ClipboardDock::save()
 	obs_data_array_release(arr);
 	obs_data_set_int(data, "current", current);
 	obs_data_set_bool(data, "locked", locked);
+	obs_data_set_int(data, "prompter_size", prompterSize);
+	if (hotkeys[0] != OBS_INVALID_HOTKEY_ID) {
+		obs_data_t *keys = obs_data_create();
+		for (int i = 0; i < HotkeyCount; i++) {
+			obs_data_array_t *binding = obs_hotkey_save(hotkeys[i]);
+			obs_data_set_array(keys, HOTKEY_NAMES[i], binding);
+			obs_data_array_release(binding);
+		}
+		obs_data_release(keptKeys);
+		keptKeys = keys;
+	}
+	// After OBS has dropped the hotkeys (closing), keep the last bindings.
+	if (keptKeys)
+		obs_data_set_obj(data, "hotkeys", keptKeys);
 
 	char *path = obs_module_config_path(NOTES_FILE);
 	if (path) {

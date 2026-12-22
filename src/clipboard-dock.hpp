@@ -17,7 +17,12 @@ SPDX-License-Identifier: GPL-2.0-or-later
 #include <QTimer>
 #include <QWidget>
 
+#include <obs.h>
+
+class QBoxLayout;
 class QComboBox;
+class QStackedLayout;
+class PrompterView;
 class QFontComboBox;
 class QSpinBox;
 class QToolButton;
@@ -77,6 +82,7 @@ protected:
 struct Note {
 	QString name;
 	QString html;
+	int wpm = 140; // prompter speed, words per minute
 };
 
 class ClipboardDock : public QWidget {
@@ -87,6 +93,11 @@ public:
 	~ClipboardDock() override;
 
 	void save();
+	// Called when OBS is closing, before the hotkey system goes away.
+	void unregisterHotkeys();
+
+	enum HotkeyAction { HotkeyPlayPause, HotkeyFaster, HotkeySlower, HotkeyTop, HotkeyCount };
+	void onHotkey(int action);
 
 private:
 	friend struct SelfTest;
@@ -111,13 +122,28 @@ private:
 	void syncToolbar();
 	void refreshIcons();
 	void showMenuBelow(QToolButton *button, QMenu *menu);
+	void openPrompter();
+	void closePrompter();
+	void registerHotkeys();
+	void fitNoteRow();
 
 protected:
 	void changeEvent(QEvent *event) override;
+	void resizeEvent(QResizeEvent *event) override;
 
 private:
 
 	QComboBox *noteSelect = nullptr;
+	QToolButton *playButton = nullptr;
+	QWidget *noteButtons = nullptr;
+	QBoxLayout *noteRow = nullptr;
+	QWidget *notesPage = nullptr;
+	QStackedLayout *pages = nullptr;
+	PrompterView *prompter = nullptr;
+	int prompterSize = 26;
+	obs_data_t *keptKeys = nullptr; // last hotkey bindings, kept for saves after OBS drops them
+	obs_hotkey_id hotkeys[HotkeyCount] = {OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID,
+					       OBS_INVALID_HOTKEY_ID};
 	QToolButton *addButton = nullptr;
 	QToolButton *renameButton = nullptr;
 	QToolButton *deleteButton = nullptr;

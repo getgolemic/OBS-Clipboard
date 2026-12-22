@@ -36,7 +36,7 @@ endif()
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.cpp src/clipboard-dock.cpp src/clipboard-dock.hpp
+  PRIVATE src/plugin-main.cpp src/clipboard-dock.cpp src/clipboard-dock.hpp src/prompter.cpp src/prompter.hpp
 )
 
 # Exploit protections on Windows: Control Flow Guard and CET shadow stack
