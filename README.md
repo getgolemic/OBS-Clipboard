@@ -28,7 +28,8 @@ A dock for OBS where you paste your stuff so it's ready when you need it. A spon
 - One note per sponsor, per game, per anything. Give them names and switch between them
 - Change the font, size, colors and all that
 - It's a normal OBS dock, so put it where you want, resize it or throw it on your second monitor
-- There's a lock, so you don't delete half your script mid-stream
+- It has a prompter, so you can read a script without scrolling ([more on that below](#prompter))
+- There's a lock, so you don't delete half your script mid-stream. It turns red when it's on
 - One button copies the whole note (or only the part you selected) if you need it in chat
 - Pasting from a website or a Google Doc only keeps the text. No weird fonts or giant titles
 
@@ -38,10 +39,31 @@ It follows your OBS theme and language, and it saves while you type.
 |:---:|:---:|:---:|
 | <img src="docs/images/dock-dark.png" alt="The dock in the dark theme" width="270"> | <img src="docs/images/dock-light.png" alt="The dock in the light theme" width="270"> | <img src="docs/images/dock-rachni.png" alt="The dock in the Rachni theme" width="270"> |
 
+## Prompter
+
+Press the play button next to your note. You get a 3 second countdown, then your text scrolls in big letters while you read. The line you're on stays bright and the rest is dimmed.
+
+<div align="center">
+<img src="docs/images/prompter.png" alt="A sponsor script scrolling in the prompter, with the speed and text size controls at the bottom" width="300">
+</div>
+
+- Pick your speed in words per minute, from 60 to 260. Each note remembers its own
+- Make the text bigger or smaller without changing your note
+- Lost your place? Pause it, then scroll or drag the text to where you were
+
+| Key | What it does |
+|:---|:---|
+| Space | Play or pause |
+| Scroll wheel or ↑ ↓ | Faster or slower while it's rolling |
+| Home | Back to the top |
+| Esc | Back to your notes |
+
+You can also set hotkeys for play/pause, faster, slower and back to top in OBS, under **Settings → Hotkeys**. They have no keys by default, so nothing gets pressed by accident in game.
+
 ## Install
 
 1. Close OBS.
-2. Get `obs-clipboard-dock-1.0.0-windows-x64-setup.exe` from the [download page](https://github.com/getgolemic/OBS-Clipboard/releases/latest) and run it.
+2. Get `obs-clipboard-dock-1.1.0-windows-x64-setup.exe` from the [download page](https://github.com/getgolemic/OBS-Clipboard/releases/latest) and run it.
 3. Open OBS and click **Docks → ClipBoard**.
 
 Windows might say it doesn't know the publisher. That's because I haven't paid for a signing certificate. If you got the file from this page, click **More info**, then **Run anyway**.

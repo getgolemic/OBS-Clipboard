@@ -5,7 +5,7 @@
 ; rights, so the installer can be tried without touching a real OBS.
 
 #define AppName "ClipBoard Dock for OBS"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #ifndef SourceRoot
   #define SourceRoot "..\release\obs-clipboard-dock"
 #endif
